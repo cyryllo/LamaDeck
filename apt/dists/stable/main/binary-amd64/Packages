@@ -1,24 +1,17 @@
-Package: lamadeck
-Version: 1.3.0
+Package: cyryllo-archive-keyring
+Version: 2026.11.30
 Architecture: all
 Maintainer: Cyryl Sochacki <cyrylsochacki@gmail.com>
-Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl
-Conflicts: ollama-manager
-Replaces: ollama-manager
-Filename: pool/main/lamadeck_1.3.0_all.deb
-Size: 871612
-MD5sum: a2a8aecc5fc90da11152377b29fa9925
-SHA1: 594405d3f9772ee515d45f360d1ac494a7680d89
-SHA256: 8c5873d16cb010a2fc735b2dd47552b0ac43a05481843e12b4743c96445b3725
-Section: utils
+Filename: pool/main/cyryllo-archive-keyring.deb
+Size: 1448
+MD5sum: e789859c5db2fcebbc6de879d772d620
+SHA1: b81785d05c00dec6b8b29f2d9aa1d574839e8a87
+SHA256: b40b7c9a4c3e68eea8c3403043e0f81711429c2fb36afc5ac10e1039af0d39ef
+Section: misc
 Priority: optional
-Homepage: https://github.com/cyryllo/LamaDeck
-Description: control panel for a local AI stack (Ollama, LiteLLM, Open WebUI)
- Unofficial desktop app (PyQt6, KDE) for a local AI stack: the Ollama service
- and models on several hosts, a LiteLLM router with one OpenAI-compatible
- address, Open WebUI, and a built-in chat with speed statistics, attachments
- and search in large files. Formerly called "Ollama Manager". Requires
- systemd and polkit; Ollama itself can be installed from the app.
+Description: klucz i źródło repozytorium APT deb.cyryllo.pl
+ Dodaje repozytorium z programami cyryllo (Vintyl, ArchFlow, LamaDeck,
+ PiSafe i inne) oraz klucz, którym jest podpisane.
 
 Package: lamadeck
 Version: 1.3.1
@@ -54,6 +47,28 @@ Size: 948112
 MD5sum: fac785ab50c7d5837c75bcde5dc1c1c9
 SHA1: 55ce64b4b1bb18fdf3272c74d67236fa03659e56
 SHA256: 95f1dcd1a5e9735563614e0dc8b5199b1d89fdb3f933ef04488f3024c35cb5ef
+Section: utils
+Priority: optional
+Homepage: https://github.com/cyryllo/LamaDeck
+Description: control panel for a local AI stack (Ollama, LiteLLM, Open WebUI)
+ Unofficial desktop app (PyQt6, KDE) for a local AI stack: the Ollama service
+ and models on several hosts, a LiteLLM router with one OpenAI-compatible
+ address, Open WebUI, and a built-in chat with speed statistics, attachments
+ and search in large files. Formerly called "Ollama Manager". Requires
+ systemd and polkit; Ollama itself can be installed from the app.
+
+Package: lamadeck
+Version: 1.3.3
+Architecture: all
+Maintainer: Cyryl Sochacki <cyrylsochacki@gmail.com>
+Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl, cyryllo-archive-keyring
+Conflicts: ollama-manager
+Replaces: ollama-manager
+Filename: pool/main/lamadeck_1.3.3_all.deb
+Size: 946404
+MD5sum: 833e3b78064ed066ab5701c56bfdac7d
+SHA1: 5f554de3dfa54c9d25a24a7c5e49791e059f2b18
+SHA256: 155223fb3ae0c3d6373d63bd94ad745ec3b4614e872ca219f7df5a76d5fbf4cd
 Section: utils
 Priority: optional
 Homepage: https://github.com/cyryllo/LamaDeck
