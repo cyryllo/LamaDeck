@@ -2,21 +2,13 @@
 #  LamaDeck release - runs when a version tag (v1.2.3) is pushed.
 #
 #  WHAT: builds the .deb and the AppImage, tests both in clean distributions
-#        (Docker: Debian 13, Ubuntu 24.04, Fedora), creates the GitHub release
-#        with the description from packaging/release-notes/<version>.md and
-#        publishes the signed APT repository with the project page (gh-pages).
-#  MOVING (1.3.3): the APT repository is now https://deb.cyryllo.pl - published from the owner's
-#        computer after this workflow (~/Projekty/apt-selfhost/build-repo.sh --github
-#        cyryllo/LamaDeck@vX.Y.Z; its key is NOT in GitHub). The old GitHub Pages repository gets
-#        the transition version together with cyryllo-archive-keyring, so old installs move over;
-#        after ~6 months its step goes away (CLAUDE.md, "Przeprowadzka repozytorium APT").
-#  WHY:  one "git push --tags" is the whole release - the same scripts as on
-#        the developer's computer, nothing built or uploaded by hand.
-#
-#  One-time setup (repository Settings -> Secrets and variables -> Actions):
-#    APT_SIGNING_KEY         gpg --export-secret-keys --armor "LamaDeck APT repository"
-#    APT_SIGNING_PASSPHRASE  the passphrase of that key
-#  Without them the release is still made; only the APT repository is skipped.
+#        (Docker: Debian 13, Ubuntu 24.04, Fedora) and creates the GitHub release
+#        with the description from packaging/release-notes/<version>.md.
+#  APT:  the repository is https://deb.cyryllo.pl - published from the owner's computer AFTER
+#        this workflow: ~/Projekty/apt-selfhost/build-repo.sh --github cyryllo/LamaDeck@vX.Y.Z
+#        (its key is NOT in GitHub; gpg asks the owner for the passphrase). The old GitHub Pages
+#        repository is no longer updated (after 1.3.3 - only the owner used it, already moved).
+#  WHY:  one "git push --tags" builds and tests everything the same way every time.
 # =============================================================================
 name: Release
 
@@ -25,12 +17,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write   # WHY: create the release and push the gh-pages branch
-
-# WHY: the release and the page workflow both push gh-pages - one at a time
-concurrency:
-  group: gh-pages
-  cancel-in-progress: false
+  contents: write   # WHY: create the release
 
 jobs:
   release:
@@ -72,8 +59,7 @@ jobs:
           key: appimage-${{ hashFiles('build-appimage.sh') }}
 
       # WHY: lamadeck depends on cyryllo-archive-keyring (deb.cyryllo.pl source) since 1.3.3 - the
-      #      Docker tests install it, the release ships it (install from two files) and the old
-      #      repository gets it (old installs pull it in with "apt upgrade")
+      #      Docker tests install it and the release ships it (install from two files)
       - name: Get cyryllo-archive-keyring
         run: curl -fsSLo cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
 
@@ -108,19 +94,3 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag \
               --title "${TITLE:-LamaDeck $VERSION}" --notes-file build/release-notes.md "${FILES[@]}"
           fi
-
-      - name: Publish the APT repository and the project page
-        env:
-          SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
-          LAMADECK_KEY_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
-        run: |
-          if [ -z "$SIGNING_KEY" ]; then
-            echo "::warning::No APT_SIGNING_KEY secret - the APT repository was not updated"
-            exit 0
-          fi
-          printf '%s\n' "$SIGNING_KEY" | gpg --batch --quiet --import
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ./apt-repo.sh fetch
-          ./apt-repo.sh build "lamadeck_${VERSION}_all.deb" cyryllo-archive-keyring.deb
-          ./apt-repo.sh publish
