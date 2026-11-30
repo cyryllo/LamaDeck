@@ -70,25 +70,13 @@ rm -rf "$BUILD_DIR/usr/share/$PACKAGE_NAME/vendor/__pycache__"  # WHY: Python ca
 cp logo.png "$BUILD_DIR/usr/share/$PACKAGE_NAME/"
 cp logo.png "$BUILD_DIR/usr/share/icons/hicolor/256x256/apps/$PACKAGE_NAME.png"
 
-# WHAT: the package also adds the LamaDeck APT repository (see apt-repo.sh), like Chrome or
-#       VS Code do - one .deb from GitHub is enough, later versions come with "apt upgrade".
-# WHY:  only when the repository's public key is in the source tree (packaging/), i.e. after
-#       "./apt-repo.sh init-key"; the source entry is a conffile - a user's edit survives updates.
-KEYRING="packaging/lamadeck-archive-keyring.gpg"
-if [ -f "$KEYRING" ]; then
-    mkdir -p "$BUILD_DIR/usr/share/keyrings" "$BUILD_DIR/etc/apt/sources.list.d"
-    cp "$KEYRING" "$BUILD_DIR/usr/share/keyrings/lamadeck-archive-keyring.gpg"
-    cat > "$BUILD_DIR/etc/apt/sources.list.d/lamadeck.sources" <<EOF
-Types: deb
-URIs: https://cyryllo.github.io/LamaDeck/apt
-Suites: stable
-Components: main
-Signed-By: /usr/share/keyrings/lamadeck-archive-keyring.gpg
-EOF
-    echo "/etc/apt/sources.list.d/lamadeck.sources" > "$BUILD_DIR/DEBIAN/conffiles"
-else
-    echo "Note: $KEYRING not found - the package won't add the APT repository (run ./apt-repo.sh init-key)."
-fi
+# WHAT: no APT source or key in this package any more - since 1.3.3 updates come from the shared
+#       repository https://deb.cyryllo.pl, and its source entry + key come ONLY from the package
+#       cyryllo-archive-keyring (Depends below; rules: ~/Projekty/apt-selfhost/INSTRUKCJA-DLA-PROJEKTOW.md).
+# WHY:  two entries for the same address with different Signed-By break "apt update" of the whole
+#       system. Up to 1.3.2 the package shipped /etc/apt/sources.list.d/lamadeck.sources (GitHub
+#       Pages) and /usr/share/keyrings/lamadeck-archive-keyring.gpg: dpkg removes the key by itself
+#       (the new package doesn't have it), the conffile is removed by dpkg-maintscript-helper below.
 
 # WHY: a small wrapper instead of calling the full path straight from
 #      .desktop - this also lets `lamadeck` be run from a terminal.
@@ -129,13 +117,20 @@ EOF
 #      app draws its sidebar/button icons from SVG shapes (QSvgRenderer).
 #      'python3-pyqt6.qtpdf' - also separate on Debian; the chat reads the text
 #      of attached PDF files with QtPdf.
+# WHY: 'cyryllo-archive-keyring' as Depends (transition from the old GitHub Pages repository): the
+#      old source entry goes away only together with installing the new one. With Recommends,
+#      "apt-get upgrade" / --no-install-recommends would leave people with no source at all (no
+#      more updates); with Depends the worst case is "apt-get upgrade" holding lamadeck back until
+#      "apt upgrade" - the old source keeps working meanwhile. LATER: change it to Recommends, NOT
+#      remove it - without any reverse dependency "apt autoremove" would remove the keyring
+#      package and with it the source (updates would silently stop); apt keeps recommended ones.
 cat > "$BUILD_DIR/DEBIAN/control" <<EOF
 Package: $PACKAGE_NAME
 Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: all
-Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl
+Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl, cyryllo-archive-keyring
 Replaces: ollama-manager
 Conflicts: ollama-manager
 Maintainer: Cyryl Sochacki <cyrylsochacki@gmail.com>
@@ -151,17 +146,30 @@ EOF
 # WHY: refresh the menu database after install/removal - the same thing
 #      install.sh does by hand after copying .desktop, here as package
 #      maintainer scripts (apt runs them automatically after install/removal).
-cat > "$BUILD_DIR/DEBIAN/postinst" <<'EOF'
+# WHY: dpkg-maintscript-helper rm_conffile (in preinst, postinst AND postrm, as dpkg requires) -
+#      removes the old /etc/apt/sources.list.d/lamadeck.sources when updating from a version before
+#      1.3.3; if the user changed it, it's kept as lamadeck.sources.dpkg-bak, which apt ignores.
+OLD_SOURCE="/etc/apt/sources.list.d/lamadeck.sources 1.3.3~"
+cat > "$BUILD_DIR/DEBIAN/preinst" <<EOF
 #!/bin/sh
 set -e
+dpkg-maintscript-helper rm_conffile $OLD_SOURCE -- "\$@"
+EOF
+chmod 755 "$BUILD_DIR/DEBIAN/preinst"
+
+cat > "$BUILD_DIR/DEBIAN/postinst" <<EOF
+#!/bin/sh
+set -e
+dpkg-maintscript-helper rm_conffile $OLD_SOURCE -- "\$@"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 EOF
 chmod 755 "$BUILD_DIR/DEBIAN/postinst"
 
-cat > "$BUILD_DIR/DEBIAN/postrm" <<'EOF'
+cat > "$BUILD_DIR/DEBIAN/postrm" <<EOF
 #!/bin/sh
 set -e
+dpkg-maintscript-helper rm_conffile $OLD_SOURCE -- "\$@"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 EOF
@@ -175,4 +183,5 @@ DEB_FILE="${PACKAGE_NAME}_${VERSION}_all.deb"
 dpkg-deb --build --root-owner-group "$BUILD_DIR" "$DEB_FILE"
 
 echo "Done: $DEB_FILE"
-echo "Install with: sudo apt install ./$DEB_FILE"
+echo "Install with: sudo apt install ./cyryllo-archive-keyring.deb ./$DEB_FILE"
+echo "  (cyryllo-archive-keyring.deb: https://deb.cyryllo.pl/cyryllo-archive-keyring.deb)"

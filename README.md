@@ -44,21 +44,23 @@ does and how to turn it on** (also on the [project page](https://cyryllo.github.
 
 ## Installation and running
 
-**Debian / Ubuntu: from the APT repository (recommended)** — add it once, then LamaDeck updates
-together with the rest of the system:
+**Debian / Ubuntu: from the APT repository (recommended)** — [deb.cyryllo.pl](https://deb.cyryllo.pl),
+shared by all my programs. Add it once, then LamaDeck updates together with the rest of the system:
 
 ```
-sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck
+curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck
 ```
 
-The `.deb` from the [releases page](../../releases) works too
-(`sudo apt install ./lamadeck_*_all.deb`) — it adds the same repository, so updates arrive the
-same way.
+The files from the [releases page](../../releases) work too — download
+`cyryllo-archive-keyring.deb` and `lamadeck_*_all.deb` and install both
+(`sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb`); the first one adds the
+repository, so updates arrive the same way.
+
+> **Installed LamaDeck from the old repository (cyryllo.github.io/LamaDeck/apt)?** Nothing to do:
+> `sudo apt update && sudo apt upgrade` moves you to deb.cyryllo.pl by itself (from 1.3.3).
+> Use `apt upgrade`, not `apt-get upgrade` — the latter holds LamaDeck back.
 
 **Any distribution: AppImage** — one file with everything inside (Fedora, Arch, openSUSE,
 Ubuntu…). Download `LamaDeck-<version>-x86_64.AppImage` from the [releases page](../../releases),
@@ -321,7 +323,8 @@ fonts are bundled, so it looks the same everywhere).
 - [x] **1.3** — MCP servers in the chat (HTTP and command), starting with ArchFlow: a local model
   draws diagrams; 1.3.1: MCP over HTTPS (own certificates too), the new version replaces the
   running old one after an update; 1.3.2: readable links and LaTeX arrows in answers, the question
-  box on a phone
+  box on a phone; 1.3.3: the APT repository moves to deb.cyryllo.pl (existing installs move by
+  themselves)
 
 **Next:** polishing from everyday use. Ideas and wishes are welcome in the [issues](../../issues).
 

@@ -43,20 +43,24 @@ funkcja i jak ją włączyć** (także na [stronie projektu](https://cyryllo.git
 
 ## Instalacja i uruchomienie
 
-**Debian / Ubuntu: z repozytorium APT (zalecane)** — dodajesz je raz, potem LamaDeck
-aktualizuje się razem z resztą systemu:
+**Debian / Ubuntu: z repozytorium APT (zalecane)** — [deb.cyryllo.pl](https://deb.cyryllo.pl),
+wspólne dla wszystkich moich programów. Dodajesz je raz, potem LamaDeck aktualizuje się razem
+z resztą systemu:
 
 ```
-sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck
+curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck
 ```
 
-Działa też `.deb` ze [strony wydań](../../releases) (`sudo apt install ./lamadeck_*_all.deb`) —
-dodaje to samo repozytorium, więc aktualizacje przychodzą tą samą drogą.
+Działają też pliki ze [strony wydań](../../releases) — pobierz `cyryllo-archive-keyring.deb`
+i `lamadeck_*_all.deb` i zainstaluj oba
+(`sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb`); pierwszy dodaje
+repozytorium, więc aktualizacje przychodzą tą samą drogą.
+
+> **LamaDeck z dawnego repozytorium (cyryllo.github.io/LamaDeck/apt)?** Nic nie musisz robić:
+> `sudo apt update && sudo apt upgrade` sam przeniesie Cię na deb.cyryllo.pl (od 1.3.3).
+> Użyj `apt upgrade`, nie `apt-get upgrade` — to drugie wstrzymuje LamaDeck.
 
 **Każda dystrybucja: AppImage** — jeden plik ze wszystkim w środku (Fedora, Arch, openSUSE,
 Ubuntu…). Pobierz `LamaDeck-<wersja>-x86_64.AppImage` ze [strony wydań](../../releases), potem:
@@ -316,7 +320,8 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 - [x] **1.3** — serwery MCP w czacie (HTTP i polecenie), na start ArchFlow: lokalny model rysuje
   diagramy; 1.3.1: MCP przez HTTPS (także z własnym certyfikatem), nowa wersja po aktualizacji
   zastępuje działającą starą; 1.3.2: czytelne linki i strzałki LaTeX w odpowiedziach, pole pytania
-  na telefonie
+  na telefonie; 1.3.3: repozytorium APT przenosi się na deb.cyryllo.pl (istniejące instalacje
+  przenoszą się same)
 
 **Dalej:** dopracowanie po codziennym używaniu. Pomysły i życzenia mile widziane w
 [zgłoszeniach](../../issues).

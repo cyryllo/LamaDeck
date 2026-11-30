@@ -166,14 +166,15 @@ _index_page() {
 <html lang="en"><head><meta charset="utf-8"><title>LamaDeck APT repository</title>
 <style>body{font-family:sans-serif;max-width:46em;margin:2em auto;padding:0 1em;line-height:1.5}
 pre{background:#f2f2f2;padding:.8em;overflow-x:auto}</style></head><body>
-<h1>LamaDeck APT repository</h1>
-<p>Debian / Ubuntu repository of <a href="https://github.com/cyryllo/LamaDeck">LamaDeck</a>.
-Installing the <code>.deb</code> from the GitHub releases adds it automatically.
-To add it by hand:</p>
-<pre>sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg $REPO_URL/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources $REPO_URL/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck</pre>
+<h1>LamaDeck APT repository - moved</h1>
+<p>LamaDeck now comes from the shared repository <a href="https://deb.cyryllo.pl">deb.cyryllo.pl</a>.
+<strong>Already using this one?</strong> Nothing to do: <code>sudo apt update &amp;&amp; sudo apt upgrade</code>
+moves you over by itself (LamaDeck 1.3.3 or later). Use <code>apt upgrade</code>, not
+<code>apt-get upgrade</code>, which holds LamaDeck back.</p>
+<p>New installation:</p>
+<pre>curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update &amp;&amp; sudo apt install lamadeck</pre>
 </body></html>
 EOF
 }

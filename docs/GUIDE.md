@@ -5,19 +5,19 @@ appears in the sidebar. *(Po polsku: [PRZEWODNIK.md](PRZEWODNIK.md))*
 
 ## Installation and first start
 
-**Debian / Ubuntu** — add the APT repository once, then LamaDeck updates together with the system:
+**Debian / Ubuntu** — add the APT repository [deb.cyryllo.pl](https://deb.cyryllo.pl) once, then
+LamaDeck updates together with the system:
 
 ```
-sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck
+curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck
 ```
 
-The `.deb` file from the [releases page](https://github.com/cyryllo/LamaDeck/releases) works too:
-`sudo apt install ./lamadeck_*_all.deb` adds the same repository.
+The files from the [releases page](https://github.com/cyryllo/LamaDeck/releases) work too:
+`sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb` (the first one adds the same
+repository). If you installed LamaDeck from the old repository (cyryllo.github.io), a regular
+`sudo apt update && sudo apt upgrade` moves you to the new one by itself.
 
 **Any other distribution** — download `LamaDeck-<version>-x86_64.AppImage` from the releases page,
 then `chmod +x LamaDeck-*-x86_64.AppImage` and run it. On the first start it asks whether to add

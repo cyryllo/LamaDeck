@@ -82,7 +82,16 @@ _run() {
     else
         package="$(_newest 'lamadeck_*_all.deb')"
         [ -n "$package" ] || { echo "No .deb - run ./build-deb.sh first." >&2; exit 1; }
-        install_cmd="apt-get install -y -qq /src/$package >/dev/null 2>&1"
+        # WHY: since 1.3.3 the package depends on cyryllo-archive-keyring (the deb.cyryllo.pl source) -
+        #      installed together with it: the local file if it's next to the script (release workflow),
+        #      otherwise downloaded from its fixed address inside the container
+        local keyring
+        keyring="$(_newest 'cyryllo-archive-keyring*.deb' || true)"
+        if [ -n "$keyring" ]; then
+            install_cmd="apt-get install -y -qq /src/$keyring /src/$package >/dev/null 2>&1"
+        else
+            install_cmd="curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb && apt-get install -y -qq /tmp/cyryllo-archive-keyring.deb /src/$package >/dev/null 2>&1"
+        fi
         run_cmd="lamadeck"
     fi
     echo "== $distro: $package"

@@ -5,20 +5,19 @@ widać je w pasku bocznym. *(In English: [GUIDE.md](GUIDE.md))*
 
 ## Instalacja i pierwsze uruchomienie
 
-**Debian / Ubuntu** — repozytorium APT dodajesz raz, potem LamaDeck aktualizuje się razem
-z systemem:
+**Debian / Ubuntu** — repozytorium APT [deb.cyryllo.pl](https://deb.cyryllo.pl) dodajesz raz,
+potem LamaDeck aktualizuje się razem z systemem:
 
 ```
-sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck
+curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck
 ```
 
-Działa też plik `.deb` ze [strony wydań](https://github.com/cyryllo/LamaDeck/releases):
-`sudo apt install ./lamadeck_*_all.deb` dodaje to samo repozytorium.
+Działają też pliki ze [strony wydań](https://github.com/cyryllo/LamaDeck/releases):
+`sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb` (pierwszy dodaje to samo
+repozytorium). Jeśli masz LamaDeck z dawnego repozytorium (cyryllo.github.io), zwykłe
+`sudo apt update && sudo apt upgrade` samo przeniesie Cię na nowe.
 
 **Każda inna dystrybucja** — pobierz `LamaDeck-<wersja>-x86_64.AppImage` ze strony wydań, potem
 `chmod +x LamaDeck-*-x86_64.AppImage` i uruchom. Przy pierwszym starcie zapyta, czy dodać go do menu

@@ -5,6 +5,11 @@
 #        (Docker: Debian 13, Ubuntu 24.04, Fedora), creates the GitHub release
 #        with the description from packaging/release-notes/<version>.md and
 #        publishes the signed APT repository with the project page (gh-pages).
+#  MOVING (1.3.3): the APT repository is now https://deb.cyryllo.pl - published from the owner's
+#        computer after this workflow (~/Projekty/apt-selfhost/build-repo.sh --github
+#        cyryllo/LamaDeck@vX.Y.Z; its key is NOT in GitHub). The old GitHub Pages repository gets
+#        the transition version together with cyryllo-archive-keyring, so old installs move over;
+#        after ~6 months its step goes away (CLAUDE.md, "Przeprowadzka repozytorium APT").
 #  WHY:  one "git push --tags" is the whole release - the same scripts as on
 #        the developer's computer, nothing built or uploaded by hand.
 #
@@ -66,6 +71,12 @@ jobs:
           path: build/appimage/cache
           key: appimage-${{ hashFiles('build-appimage.sh') }}
 
+      # WHY: lamadeck depends on cyryllo-archive-keyring (deb.cyryllo.pl source) since 1.3.3 - the
+      #      Docker tests install it, the release ships it (install from two files) and the old
+      #      repository gets it (old installs pull it in with "apt upgrade")
+      - name: Get cyryllo-archive-keyring
+        run: curl -fsSLo cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+
       - name: Build the .deb
         run: ./build-deb.sh
 
@@ -87,7 +98,7 @@ jobs:
           NOTES="packaging/release-notes/$VERSION.md"
           TITLE="$(sed -n '1s/^# *//p' "$NOTES")"
           tail -n +2 "$NOTES" > build/release-notes.md
-          FILES=("lamadeck_${VERSION}_all.deb" "LamaDeck-${VERSION}-x86_64.AppImage")
+          FILES=("lamadeck_${VERSION}_all.deb" "cyryllo-archive-keyring.deb" "LamaDeck-${VERSION}-x86_64.AppImage")
           # WHY: a re-run (e.g. after adding the signing key) updates the existing release
           #      instead of failing on "release already exists"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -111,5 +122,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ./apt-repo.sh fetch
-          ./apt-repo.sh build "lamadeck_${VERSION}_all.deb"
+          ./apt-repo.sh build "lamadeck_${VERSION}_all.deb" cyryllo-archive-keyring.deb
           ./apt-repo.sh publish
