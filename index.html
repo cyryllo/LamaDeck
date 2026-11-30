@@ -174,21 +174,19 @@
         <div class="step recommended">
           <span class="tag">Recommended</span>
           <h3>From the APT repository</h3>
-          <p>Add the repository once. After that LamaDeck updates together with the rest of your
-            system.</p>
-<pre><code>sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck</code></pre>
+          <p>Add the repository <a href="https://deb.cyryllo.pl">deb.cyryllo.pl</a> once. After that
+            LamaDeck updates together with the rest of your system. Installed it from the old
+            repository? <code>sudo apt update &amp;&amp; sudo apt upgrade</code> moves you over by itself.</p>
+<pre><code>curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck</code></pre>
         </div>
         <div class="step">
           <h3>From a downloaded .deb</h3>
-          <p>Download <code>lamadeck_…_all.deb</code> from the
-            <a href="https://github.com/cyryllo/LamaDeck/releases">releases page</a> and install it.
-            The package adds the APT repository for you, so updates arrive the same way.</p>
-<pre><code>sudo apt install ./lamadeck_*_all.deb</code></pre>
+          <p>Download <code>cyryllo-archive-keyring.deb</code> and <code>lamadeck_…_all.deb</code>
+            from the <a href="https://github.com/cyryllo/LamaDeck/releases">releases page</a> and
+            install both. The first one adds the APT repository, so updates arrive the same way.</p>
+<pre><code>sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb</code></pre>
         </div>
         <div class="step">
           <h3>Any distribution: AppImage</h3>
@@ -250,6 +248,8 @@ cd LamaDeck
               an update the new version replaces the running old one</li>
             <li><span class="done">1.3.2:</span> readable links and LaTeX arrows in answers, a wider
               question box on a phone</li>
+            <li><span class="done">1.3.3:</span> the APT repository moves to deb.cyryllo.pl - existing
+              installs move over with a regular update</li>
           </ul>
         </div>
         <div class="milestone">

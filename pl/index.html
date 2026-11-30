@@ -178,21 +178,19 @@
         <div class="step recommended">
           <span class="tag">Zalecane</span>
           <h3>Z repozytorium APT</h3>
-          <p>Repozytorium dodajesz raz. Potem LamaDeck aktualizuje się razem z resztą
-            systemu.</p>
-<pre><code>sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck</code></pre>
+          <p>Repozytorium <a href="https://deb.cyryllo.pl">deb.cyryllo.pl</a> dodajesz raz. Potem
+            LamaDeck aktualizuje się razem z resztą systemu. Masz go z dawnego repozytorium?
+            <code>sudo apt update &amp;&amp; sudo apt upgrade</code> samo Cię przeniesie.</p>
+<pre><code>curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update && sudo apt install lamadeck</code></pre>
         </div>
         <div class="step">
           <h3>Z pobranego pakietu .deb</h3>
-          <p>Pobierz <code>lamadeck_…_all.deb</code> ze
-            <a href="https://github.com/cyryllo/LamaDeck/releases">strony wydań</a> i zainstaluj.
-            Pakiet sam dodaje repozytorium APT, więc aktualizacje przychodzą tą samą drogą.</p>
-<pre><code>sudo apt install ./lamadeck_*_all.deb</code></pre>
+          <p>Pobierz <code>cyryllo-archive-keyring.deb</code> i <code>lamadeck_…_all.deb</code> ze
+            <a href="https://github.com/cyryllo/LamaDeck/releases">strony wydań</a> i zainstaluj oba.
+            Pierwszy dodaje repozytorium APT, więc aktualizacje przychodzą tą samą drogą.</p>
+<pre><code>sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb</code></pre>
         </div>
         <div class="step">
           <h3>Każda dystrybucja: AppImage</h3>
@@ -254,6 +252,8 @@ cd LamaDeck
               aktualizacji nowa wersja zastępuje działającą starą</li>
             <li><span class="done">1.3.2:</span> czytelne linki i strzałki LaTeX w odpowiedziach,
               szersze pole pytania na telefonie</li>
+            <li><span class="done">1.3.3:</span> repozytorium APT przenosi się na deb.cyryllo.pl -
+              istniejące instalacje przenoszą się przy zwykłej aktualizacji</li>
           </ul>
         </div>
         <div class="milestone">

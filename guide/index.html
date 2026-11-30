@@ -25,14 +25,11 @@
     <nav class="toc" aria-label="Contents"><h2>Contents</h2><ol><li><a href="#installation-and-first-start">Installation and first start</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#ollama-hosts">Ollama hosts</a></li><li><a href="#models">Models</a></li><li><a href="#chat">Chat</a></li><li><a href="#working-folder">Working folder</a></li><li><a href="#chat-in-the-browser">Chat in the browser</a></li><li><a href="#mcp-servers">MCP servers</a></li><li><a href="#litellm-router">LiteLLM Router</a></li><li><a href="#open-webui">Open WebUI</a></li><li><a href="#log">Log</a></li><li><a href="#settings">Settings</a></li><li><a href="#system-tray">System tray</a></li><li><a href="#where-your-data-is">Where your data is</a></li><li><a href="#problems">Problems</a></li></ol></nav>
     <p>What LamaDeck can do, and how to turn each part on. Every screen is described in the order it appears in the sidebar. <em>(Po polsku: <a href="../pl/guide/">PRZEWODNIK.md</a>)</em></p>
 <h2 id="installation-and-first-start">Installation and first start</h2>
-<p><strong>Debian / Ubuntu</strong> — add the APT repository once, then LamaDeck updates together with the system:</p>
-<pre><code>sudo curl -fsSLo /usr/share/keyrings/lamadeck-archive-keyring.gpg \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck-archive-keyring.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/lamadeck.sources \
-  https://cyryllo.github.io/LamaDeck/apt/lamadeck.sources
-sudo apt update
-sudo apt install lamadeck</code></pre>
-<p>The <code>.deb</code> file from the <a href="https://github.com/cyryllo/LamaDeck/releases">releases page</a> works too: <code>sudo apt install ./lamadeck_*_all.deb</code> adds the same repository.</p>
+<p><strong>Debian / Ubuntu</strong> — add the APT repository <a href="https://deb.cyryllo.pl">deb.cyryllo.pl</a> once, then LamaDeck updates together with the system:</p>
+<pre><code>curl -fsSLo /tmp/cyryllo-archive-keyring.deb https://deb.cyryllo.pl/cyryllo-archive-keyring.deb
+sudo apt install /tmp/cyryllo-archive-keyring.deb
+sudo apt update &amp;&amp; sudo apt install lamadeck</code></pre>
+<p>The files from the <a href="https://github.com/cyryllo/LamaDeck/releases">releases page</a> work too: <code>sudo apt install ./cyryllo-archive-keyring.deb ./lamadeck_*_all.deb</code> (the first one adds the same repository). If you installed LamaDeck from the old repository (cyryllo.github.io), a regular <code>sudo apt update &amp;&amp; sudo apt upgrade</code> moves you to the new one by itself.</p>
 <p><strong>Any other distribution</strong> — download <code>LamaDeck-&lt;version&gt;-x86_64.AppImage</code> from the releases page, then <code>chmod +x LamaDeck-*-x86_64.AppImage</code> and run it. On the first start it asks whether to add itself to the applications menu.</p>
 <p>You'll find LamaDeck in the menu under <strong>Utilities</strong>. Everything else — Ollama, the router, Open WebUI, SearXNG — is installed from inside the app, with one button each.</p>
 <p class="callout">You don't need a terminal for anything below. When an action needs administrator rights (installing Ollama, changing its settings), the usual KDE password dialog appears.</p>
