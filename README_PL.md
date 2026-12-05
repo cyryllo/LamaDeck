@@ -331,3 +331,11 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 
 - Sterowanie usługą Ollama zawsze dotyczy lokalnej maszyny — nawet jeśli w oknie
   wybrany jest zdalny serwer (np. BC-250), start/stop/autostart działają lokalnie.
+
+## Wsparcie projektu
+
+Ten program jest darmowy i otwarty, i taki zostanie. Jeśli Ci się przydaje, możesz postawić mi kawę. Wpłaty pomagają opłacić serwery i domeny oraz kupić sprzęt do testów.
+
+[![Postaw mi kawę](https://img.shields.io/badge/Postaw_mi_kaw%C4%99-buycoffee.to-F2A33A?style=for-the-badge)](https://buycoffee.to/cyryllo)
+
+Link: https://buycoffee.to/cyryllo

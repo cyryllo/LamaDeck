@@ -135,3 +135,46 @@ footer .wrap-wide { display: flex; gap: 1rem 2rem; flex-wrap: wrap; justify-cont
 .guide table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
 .guide th, .guide td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .guide th { color: var(--muted); font-weight: 600; }
+
+/* CO: ramka "Postaw mi kawę" / "Buy me a coffee" (zestaw buycoffee.to/cyryllo, sekcja 3).
+   DLACZEGO własne kolory, nie zmienne strony: ten sam wygląd na wszystkich stronach projektów;
+   prefiks "kawa-", żeby nie kolidować ze stylami strony. */
+.kawa-box {
+  display: flex;
+  flex-wrap: wrap; /* DLACZEGO: na telefonie przycisk przeskakuje pod tekst */
+  align-items: center;
+  gap: 20px;
+  margin: 32px 0;
+  padding: 24px 28px;
+  background: #0F1720;
+  border-radius: 12px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.kawa-box .kawa-ikona { flex-shrink: 0; }
+.kawa-box .kawa-tekst { flex: 1 1 260px; }
+.kawa-box .kawa-tytul {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #F4F1EA;
+}
+.kawa-box .kawa-opis {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #B6C0CB;
+}
+/* CO: przycisk. DLACZEGO to link <a>, a nie <button>: prowadzi na inną stronę i działa bez JavaScriptu. */
+.kawa-box .kawa-przycisk {
+  display: inline-block;
+  padding: 14px 24px;
+  background: #F2A33A;
+  color: #0F1720;
+  font-size: 17px;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 10px;
+}
+.kawa-box .kawa-przycisk:hover,
+.kawa-box .kawa-przycisk:focus { background: #FFB84F; }

@@ -332,3 +332,13 @@ fonts are bundled, so it looks the same everywhere).
 
 - Ollama service control always targets the local machine — even if a remote
   server (e.g. BC-250) is selected in the window, start/stop/autostart act locally.
+
+## Support this project
+
+This software is free and open source, and it will stay that way. If you find it useful, you can buy me a coffee. Donations help cover servers, domains and test hardware.
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-buycoffee.to-F2A33A?style=for-the-badge)](https://buycoffee.to/cyryllo)
+
+Link: https://buycoffee.to/cyryllo
+
+Note: buycoffee.to is a Polish service. Payments by card, Google Pay and Apple Pay are available.
