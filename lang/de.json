@@ -839,5 +839,6 @@
   "Certyfikaty (*.pem *.crt *.cer)": "Zertifikate (*.pem *.crt *.cer)",
   "Wszystkie pliki (*)": "Alle Dateien (*)",
   "Nie udało się odczytać certyfikatu ({blad}).": "Das Zertifikat konnte nicht gelesen werden ({blad}).",
-  "Certyfikat serwera MCP nie jest zaufany ({blad}). Jeśli to Twój własny certyfikat, wskaż jego plik w polu \"Certyfikat (CA)\" przy tym serwerze.": "Das Zertifikat des MCP-Servers ist nicht vertrauenswürdig ({blad}). Wenn es Ihr eigenes Zertifikat ist, wählen Sie seine Datei im Feld \"Zertifikat (CA)\" dieses Servers."
+  "Certyfikat serwera MCP nie jest zaufany ({blad}). Jeśli to Twój własny certyfikat, wskaż jego plik w polu \"Certyfikat (CA)\" przy tym serwerze.": "Das Zertifikat des MCP-Servers ist nicht vertrauenswürdig ({blad}). Wenn es Ihr eigenes Zertifikat ist, wählen Sie seine Datei im Feld \"Zertifikat (CA)\" dieses Servers.",
+  "Przerwij i wyślij": "Abbrechen und senden"
 }

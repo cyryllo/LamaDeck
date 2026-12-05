@@ -112,6 +112,11 @@ without the router.
   *tools*, and whether it's already *in memory*.
 - **Enter** sends, **Shift+Enter** starts a new line. While the model writes, **Send** turns into
   **Stop**.
+- **Adding to the request mid-answer:** when you type a new message while the model is thinking
+  or writing, the button turns into **Stop and send**. The answer stops at once and your message
+  goes right after it — handy when the model thinks for too long or heads the wrong way. What it
+  already wrote stays in the conversation as interrupted; if it was only thinking, the empty answer
+  is removed. The chat in the browser works the same way.
 - Under every answer: tokens per second, the number of tokens and the time. That panel shows
   the details and **Context** — how much of the model's memory for the conversation is used.
   From 80% you get a warning; then start a **New conversation**.

@@ -321,7 +321,8 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   diagramy; 1.3.1: MCP przez HTTPS (także z własnym certyfikatem), nowa wersja po aktualizacji
   zastępuje działającą starą; 1.3.2: czytelne linki i strzałki LaTeX w odpowiedziach, pole pytania
   na telefonie; 1.3.3: repozytorium APT przenosi się na deb.cyryllo.pl (istniejące instalacje
-  przenoszą się same)
+  przenoszą się same); 1.3.4: „Zatrzymaj” nie zamraża okna, „Przerwij i wyślij” — dopisek w trakcie
+  odpowiedzi
 
 **Dalej:** dopracowanie po codziennym używaniu. Pomysły i życzenia mile widziane w
 [zgłoszeniach](../../issues).

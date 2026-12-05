@@ -3231,6 +3231,32 @@ def polecenie_mcp(instrukcje):
                        for nazwa, tekst in instrukcje)
 
 
+def przerwij_strumien(odp):
+    # WHAT: natychmiast przerywa czytany w innym wątku strumień requests (odpowiedź Ollamy).
+    # WHY:  odp.close() z wątku okna czekał, aż wątek czytający skończy bieżący odczyt - czyli aż
+    #       Ollama wyśle kolejny kawałek. Gdy model długo milczy (myślenie, długa rozmowa do
+    #       przetworzenia, wywołanie narzędzia przychodzi w całości), "Zatrzymaj" zamrażało okno na
+    #       tyle sekund (zmierzone: dokładnie tyle, ile przerwa w strumieniu). shutdown() samego
+    #       gniazda nie czeka na nic: wątek czytający od razu dostaje koniec danych (wyjątek, który
+    #       CzatWorker przy _anuluj traktuje jak przerwanie), a Ollama widzi zerwane połączenie.
+    sock = None
+    try:
+        sock = odp.raw._connection.sock  # urllib3 2.x (Debian 13, Ubuntu 24.04, pip)
+    except AttributeError:
+        try:
+            sock = odp.raw._fp.fp.raw._sock  # urllib3 1.x - starsze systemy
+        except AttributeError:
+            sock = None
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+            return
+        except OSError:
+            pass  # WHY: już zamknięte - nic do przerwania
+    # WHY: gniazda nie widać (inna wersja urllib3) - zamknięcie w osobnym wątku, żeby okno nie czekało
+    threading.Thread(target=odp.close, daemon=True).start()
+
+
 class CzatWorker(WatekTla):
     """Jedna odpowiedź modelu na ekranie "Czat" (POST /api/chat, strumień).
 
@@ -3276,14 +3302,11 @@ class CzatWorker(WatekTla):
         self._decyzja.set()
 
     def anuluj(self):
-        # WHY: zamknięcie połączenia przerywa generowanie po stronie Ollamy.
+        # WHY: zerwanie połączenia przerywa generowanie po stronie Ollamy.
         self._anuluj = True
         self._decyzja.set()  # WHY: wątek czekający na decyzję o zapisie też ma się zakończyć
         if self._odpowiedz is not None:
-            try:
-                self._odpowiedz.close()
-            except Exception:
-                pass
+            przerwij_strumien(self._odpowiedz)
 
     def _zapytanie(self):
         dane = {"model": self.model, "messages": self.wiadomosci, "stream": True}
@@ -7263,6 +7286,16 @@ def zakoncz_wiadomosc(ostatnia, sukces, wynik):
                                 wynik.get("okno_kontekstu")]
 
 
+def usun_pusta_przerwana(wiadomosci):
+    # WHAT: przed nowym pytaniem usuwa ostatnią odpowiedź, jeśli była przerwana, zanim model coś
+    #       napisał (np. tylko myślał).
+    # WHY:  "Przerwij i wyślij" (dopisek w trakcie myślenia): pusty dymek "przerwano" nic nie wnosi,
+    #       a model i tak go pomija (historia_dla_modelu) - dostaje obie wiadomości użytkownika po kolei.
+    if wiadomosci and wiadomosci[-1].get("rola") == "assistant" and wiadomosci[-1].get("przerwano") \
+            and not wiadomosci[-1].get("trwa"):
+        wiadomosci.pop()
+
+
 def nowe_id_rozmowy():
     return time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
 
@@ -8103,6 +8136,7 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
             raise ValueError(_("Dołączony plik wygasł - dołącz go ponownie."))
         rozmowa.update({"model": model["nazwa"], "host": host["adres"]})
         self._ustaw_katalog(rozmowa, katalog)
+        usun_pusta_przerwana(rozmowa["wiadomosci"])
         rozmowa["wiadomosci"].append({"rola": "user", "tresc": tekst, "zalaczniki": zalaczniki})
         if not self.serwer.rozpocznij(id_rozmowy, rozmowa, model, host, bool(dane.get("myslenie", True)),
                                       bool(dane.get("szukaj")), katalog, mcp):
@@ -10997,6 +11031,8 @@ class MainWindow(QMainWindow):
         self.pole_czat.setPlaceholderText(_("Napisz wiadomość... (Enter wysyła, Shift+Enter - nowa linia)"))
         self.pole_czat.setFixedHeight(76)
         self.pole_czat.installEventFilter(self)
+        # WHY: w trakcie odpowiedzi przycisk zmienia się z "Zatrzymaj" na "Przerwij i wyślij", gdy coś wpiszesz
+        self.pole_czat.textChanged.connect(self._odswiez_przycisk_czatu)
         # WHY: pliki można upuścić na pole albo na rozmowę - filtr na "viewport",
         #      bo to on dostaje zdarzenia przeciągania w polach tekstowych
         self.pole_czat.viewport().installEventFilter(self)
@@ -11510,8 +11546,9 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "btn_czat_wyslij"):
             return
         pisze = self._czat_worker is not None
-        self.btn_czat_wyslij.setText(_("Zatrzymaj") if pisze else _("Wyślij"))
-        self.btn_czat_wyslij.setObjectName("danger" if pisze else "primary")
+        dopisek = pisze and self._jest_co_wyslac()
+        self.btn_czat_wyslij.setText(_("Przerwij i wyślij") if dopisek else _("Zatrzymaj") if pisze else _("Wyślij"))
+        self.btn_czat_wyslij.setObjectName("danger" if pisze and not dopisek else "primary")
         _odswiez_styl(self.btn_czat_wyslij)
         self.btn_czat_wyslij.setEnabled(pisze or self.combo_czat_model.currentData() is not None)
 
@@ -11743,9 +11780,17 @@ class MainWindow(QMainWindow):
         else:
             self._wypelnij_liste_rozmow()
 
+    def _jest_co_wyslac(self):
+        return bool(self.pole_czat.toPlainText().strip() or self._zalaczniki)
+
     def wyslij_czat(self):
-        # WHAT: ten sam przycisk wysyła albo przerywa pisanie odpowiedzi.
+        # WHAT: ten sam przycisk wysyła albo przerywa pisanie odpowiedzi; z tekstem w polu w trakcie
+        #       pisania = "Przerwij i wyślij": odpowiedź staje, a nowa wiadomość idzie zaraz potem.
+        # WHY:  Ollama nie przyjmuje dopisków do odpowiedzi, która już się generuje - żeby od razu
+        #       poprawić kierunek (np. w trakcie długiego myślenia), trzeba ją przerwać (decyzja
+        #       użytkownika 2026-12-05). Wysyłka rusza z _czat_koniec, gdy wątek naprawdę skończy.
         if self._czat_worker is not None:
+            self._wyslij_po_przerwaniu = self._jest_co_wyslac()
             self._czat_worker.anuluj()
             return
         tekst = self.pole_czat.toPlainText().strip()
@@ -11775,6 +11820,7 @@ class MainWindow(QMainWindow):
             return
         if not self._sprawdz_narzedzia(model) or self._rozmowa_zajeta_w_przegladarce():
             return
+        usun_pusta_przerwana(self._czat)
         self._czat.append({"rola": "user", "tresc": tekst, "zalaczniki": list(self._zalaczniki)})
         self._zalaczniki = []
         self._linki_nieudane = set()
@@ -12322,6 +12368,11 @@ class MainWindow(QMainWindow):
             self._zapisz_biezaca_rozmowe()
         self._odswiez_przycisk_czatu()
         self.odswiez_modele()  # WHY: model jest teraz w pamięci - widać to w opisie i na ekranie Modele
+        if getattr(self, "_wyslij_po_przerwaniu", False):
+            self._wyslij_po_przerwaniu = False
+            # WHY: po ewentualnym błędzie (np. host padł) wiadomość zostaje w polu - nic nie ginie
+            if self._jest_co_wyslac():
+                self.wyslij_czat()
 
     def _pokaz_kontekst(self):
         # WHAT: "4 051 / 65 536 tokenów (6%)" z ostatniej odpowiedzi; od 80% ostrzeżenie,

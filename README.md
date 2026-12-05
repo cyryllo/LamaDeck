@@ -324,7 +324,7 @@ fonts are bundled, so it looks the same everywhere).
   draws diagrams; 1.3.1: MCP over HTTPS (own certificates too), the new version replaces the
   running old one after an update; 1.3.2: readable links and LaTeX arrows in answers, the question
   box on a phone; 1.3.3: the APT repository moves to deb.cyryllo.pl (existing installs move by
-  themselves)
+  themselves); 1.3.4: Stop doesn't freeze the window, "Stop and send" adds instructions mid-answer
 
 **Next:** polishing from everyday use. Ideas and wishes are welcome in the [issues](../../issues).
 

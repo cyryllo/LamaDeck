@@ -111,6 +111,11 @@ routera.
   i czy jest już *w pamięci*.
 - **Enter** wysyła, **Shift+Enter** to nowa linia. Gdy model pisze, **Wyślij** zmienia się
   w **Zatrzymaj**.
+- **Dopisek w trakcie odpowiedzi:** gdy model myśli albo pisze, a Ty wpiszesz nową wiadomość,
+  przycisk zmienia się w **Przerwij i wyślij**. Odpowiedź staje od razu, a Twoja wiadomość idzie
+  zaraz potem — wygodne, gdy model za długo myśli albo idzie w złą stronę. To, co zdążył napisać,
+  zostaje w rozmowie jako przerwane; jeśli tylko myślał, pusta odpowiedź znika. Tak samo działa
+  czat w przeglądarce.
 - Pod każdą odpowiedzią: tokeny na sekundę, liczba tokenów i czas. Ta karta pokazuje szczegóły
   i **Kontekst** — ile pamięci rozmowy modelu jest już zajęte. Od 80% pojawia się ostrzeżenie;
   wtedy zacznij **Nową rozmowę**.

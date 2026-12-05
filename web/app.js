@@ -304,6 +304,7 @@ function zbudujUklad() {
   E.pytanie.placeholder = dotykowy() ? _("Napisz wiadomość...")
     : _("Napisz wiadomość... (Enter wysyła, Shift+Enter - nowa linia)");
   E.pytanie.addEventListener("input", dopasujPole);
+  E.pytanie.addEventListener("input", pokazPrzyciskWyslij);
   E.pytanie.addEventListener("keydown", (z) => {
     // WHY: na telefonie Enter to nowa linia (klawiatura ekranowa nie ma Shift+Enter) - wysyła przycisk
     if (z.key === "Enter" && !z.shiftKey && !z.isComposing && !dotykowy()) {
@@ -888,15 +889,24 @@ function pisze() {
   return Boolean(S.zrodlo) || Boolean(S.rozmowa && S.rozmowa.trwa);
 }
 
+function jestCoWyslac() {
+  return Boolean(E.pytanie && E.pytanie.value.trim()) || S.zalaczniki.some((z) => z.stan === "gotowy");
+}
+
 function pokazPrzyciskWyslij() {
   if (!E.wyslij) return;
   const trwa = pisze();
-  E.wyslij.textContent = trwa ? _("Zatrzymaj") : _("Wyślij");
+  // WHY: jak w programie - z tekstem w polu w trakcie odpowiedzi przycisk przerywa i wysyła
+  const dopisek = trwa && Boolean(S.zrodlo) && jestCoWyslac();
+  E.wyslij.textContent = dopisek ? _("Przerwij i wyślij") : trwa ? _("Zatrzymaj") : _("Wyślij");
   E.wyslij.disabled = !trwa && (!wybranyModel() || Boolean(S.rozmowa && S.rozmowa.w_programie));
 }
 
 async function wyslij() {
   if (pisze()) {
+    // WHY: "Przerwij i wyślij" - Ollama nie przyjmuje dopisków w trakcie odpowiedzi, więc odpowiedź
+    //      staje, a nowa wiadomość idzie po zdarzeniu "koniec" (sluchaj); bez tekstu = samo Zatrzymaj
+    S.poPrzerwaniu = Boolean(S.zrodlo) && jestCoWyslac();
     if (S.rozmowa) api("/api/zatrzymaj", { id: S.rozmowa.id }).catch(() => {});
     return;
   }
@@ -965,6 +975,10 @@ function sluchaj(id) {
     if (S.podglad) wczytajPodglad(true);
     wczytajRozmowy();
     wczytajModele();  // WHY: model jest teraz w pamięci - widać to w opisie
+    if (S.poPrzerwaniu) {
+      S.poPrzerwaniu = false;
+      if (jestCoWyslac()) await wyslij();
+    }
   });
 }
 
