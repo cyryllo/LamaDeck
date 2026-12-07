@@ -71,7 +71,6 @@ if not tylko_katalog:
     zrzut(w, "panel")
     w._przejdz("hosty"); czekaj(4000); zrzut(w, "hosty")
     w._przejdz("router"); czekaj(5000); zrzut(w, "router")
-    w._przejdz("webui"); czekaj(2500); zrzut(w, "webui")
     w._przejdz("modele"); czekaj(4000)
     w.pole_szukaj_model.setText("qwen3"); w.szukaj_modeli()
     for _ in range(60):

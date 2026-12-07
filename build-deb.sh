@@ -94,8 +94,8 @@ Type=Application
 Name=LamaDeck
 GenericName=Local AI control panel
 GenericName[pl]=Panel lokalnego AI
-Comment=Control panel for your local AI stack: Ollama, LiteLLM, Open WebUI and chat
-Comment[pl]=Panel lokalnego stosu AI: Ollama, LiteLLM, Open WebUI i czat
+Comment=Control panel for your local AI stack: Ollama, LiteLLM and chat
+Comment[pl]=Panel lokalnego stosu AI: Ollama, LiteLLM i czat
 Exec=$PACKAGE_NAME
 Icon=$PACKAGE_NAME
 Categories=Utility;
@@ -112,7 +112,7 @@ EOF
 #      polkitd/pkexec, 'policykit-1' is now just a transitional metapackage.
 #      'curl' as Depends too - not every system has it by default, but the
 #      app's own install buttons need it (Ollama's official installer, and
-#      the uv bootstrap used for Open WebUI/LiteLLM).
+#      the uv bootstrap used for LiteLLM/SearXNG).
 #      'python3-pyqt6.qtsvg' - on Debian QtSvg is a separate package, and the
 #      app draws its sidebar/button icons from SVG shapes (QSvgRenderer).
 #      'python3-pyqt6.qtpdf' - also separate on Debian; the chat reads the text
@@ -135,11 +135,12 @@ Replaces: ollama-manager
 Conflicts: ollama-manager
 Maintainer: Cyryl Sochacki <cyrylsochacki@gmail.com>
 Homepage: https://github.com/cyryllo/LamaDeck
-Description: control panel for a local AI stack (Ollama, LiteLLM, Open WebUI)
+Description: control panel for a local AI stack (Ollama, LiteLLM, chat)
  Unofficial desktop app (PyQt6, KDE) for a local AI stack: the Ollama service
  and models on several hosts, a LiteLLM router with one OpenAI-compatible
- address, Open WebUI, and a built-in chat with speed statistics, attachments
- and search in large files. Formerly called "Ollama Manager". Requires
+ address, and a built-in chat - in the window and in the browser - with
+ attachments, search in large files, web search, a working folder and MCP
+ servers. Formerly called "Ollama Manager". Requires
  systemd and polkit; Ollama itself can be installed from the app.
 EOF
 

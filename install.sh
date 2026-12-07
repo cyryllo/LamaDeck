@@ -248,11 +248,11 @@ command -v python3 >/dev/null 2>&1 || {
 
 # WHY: not every system has curl by default, but the app's own install
 #      buttons need it (Ollama's official installer, and the uv bootstrap
-#      used for Open WebUI/LiteLLM) - offered now instead of failing later,
+#      used for LiteLLM/SearXNG) - offered now instead of failing later,
 #      confusingly, from inside the running app.
 command -v curl >/dev/null 2>&1 || {
     _confirm_apt_install curl \
-        "curl is not installed - the app needs it for its own install buttons (Ollama, and uv for Open WebUI/LiteLLM)." \
+        "curl is not installed - the app needs it for its own install buttons (Ollama, and uv for LiteLLM/SearXNG)." \
         || echo "Skipping curl - those in-app install buttons won't work until it's installed."
 }
 
@@ -369,8 +369,8 @@ Type=Application
 Name=LamaDeck
 GenericName=Local AI control panel
 GenericName[pl]=Panel lokalnego AI
-Comment=Control panel for your local AI stack: Ollama, LiteLLM, Open WebUI and chat
-Comment[pl]=Panel lokalnego stosu AI: Ollama, LiteLLM, Open WebUI i czat
+Comment=Control panel for your local AI stack: Ollama, LiteLLM and chat
+Comment[pl]=Panel lokalnego stosu AI: Ollama, LiteLLM i czat
 Exec=python3 "$TARGET_DIR/lamadeck.py"
 Icon=lamadeck
 Categories=Utility;

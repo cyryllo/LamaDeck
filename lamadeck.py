@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # =============================================================================
 #  LamaDeck (dawniej Ollama Manager) - panel lokalnego stosu AI pod KDE (PyQt6):
-#  Ollama, router LiteLLM, Open WebUI i czat - nieoficjalny, niezwiązany z Ollamą
+#  Ollama, router LiteLLM i czat - nieoficjalny, niezwiązany z Ollamą
 #
 #  WHAT: okno do zarządzania Ollamą:
 #        - start / stop usługi systemd (przez pkexec = graficzny polkit KDE),
@@ -117,10 +117,6 @@ OLLAMA_URL = "http://localhost:11434"
 # WHAT: nazwa usługi systemd. WHY: wydzielona, gdyby u Ciebie nazywała się inaczej.
 SERVICE_NAME = "ollama"
 
-# WHAT: domyślny port panelu Open WebUI ('open-webui serve').
-# WHY:  od ekranu "Open WebUI" z makiet port da się zmienić z okna (pole "Port",
-#       zapisane w QSettings) - adres liczy _webui_url(), nie stała.
-WEBUI_PORT_DOMYSLNY = 8080
 
 # WHAT: adres agregatora LiteLLM (domyślny port 'litellm --config ...').
 # WHY:  jw. - jedno miejsce do zmiany, gdyby port kolidował z czymś innym.
@@ -729,7 +725,11 @@ def _rozbij_wersje(tekst):
 
 
 # =============================================================================
-#  Open WebUI - panel czatu w przeglądarce (patrz CLAUDE.md, sekcja roadmapy)
+#  Open WebUI - tylko odinstalowanie (od 1.4.0)
+#  WHY: do 1.3.x program instalował i uruchamiał Open WebUI. Własny czat (okno +
+#       przeglądarka, załączniki, RAG, wyszukiwanie, katalog roboczy, MCP) go zastąpił,
+#       więc zostało tylko to, czego potrzeba, żeby starą instalację bezpiecznie usunąć
+#       (decyzja użytkownika 2026-12-07: nic nie kasujemy po cichu).
 # =============================================================================
 def webui_binarka():
     # WHAT: szuka binarki 'open-webui' - w PATH albo pod domyślną ścieżką
@@ -766,8 +766,7 @@ def _uv_zapewnij():
     #       uv wprost do ~/.local/bin i w ogóle nie dotyka pip ani systemowego
     #       Pythona, więc PEP 668 nie ma tu zastosowania - ten sam wzorzec (curl | sh),
     #       co już używany do instalacji samej Ollamy (patrz ollama_zainstaluj()).
-    #       Wspólny helper zamiast duplikowania bootstrapu w webui_zainstaluj()
-    #       i litellm_zainstaluj().
+    #       Wspólny helper (kiedyś też dla Open WebUI, dziś dla LiteLLM i SearXNG).
     uv = _uv_binarka()
     if uv:
         return uv
@@ -787,131 +786,6 @@ def _uv_zapewnij():
     if not uv:
         raise RuntimeError(_("Zainstalowano 'uv', ale nie widać go w ~/.local/bin."))
     return uv
-
-
-def webui_zainstaluj():
-    # WHAT: instaluje Open WebUI przez 'uv tool install', z Pythonem przypiętym na 3.11.
-    # WHY:  Open WebUI (stan na 2026) NIE wspiera jeszcze Pythona 3.13, a to on jest
-    #       domyślnym 'python3' na świeżym Debianie/KDE - zwykłe 'pip install' na
-    #       systemowym interpreterze kończy się błędem "no matching distribution".
-    #       'uv' sam dociąga i zarządza kompatybilnym Pythonem 3.11 (bez apt/roota/
-    #       Dockera) i instaluje open-webui w odizolowanym środowisku, wystawiając
-    #       binarkę w ~/.local/bin - dokładnie tam, gdzie szuka jej webui_binarka().
-    uv = _uv_zapewnij()
-
-    wynik = subprocess.run(
-        [uv, "tool", "install", "--python", "3.11", "open-webui"],
-        capture_output=True, text=True, timeout=None,  # WHY: pobranie Pythona 3.11 + zależności - może to potrwać
-    )
-    if wynik.returncode != 0:
-        raise RuntimeError(wynik.stderr.strip() or _("uv tool install: nieznany błąd"))
-
-
-def webui_wersja_lokalna():
-    # WHAT: czyta zainstalowaną wersję Open WebUI z 'uv tool list'.
-    # WHY:  binarka 'open-webui' nie ma flagi --version - ale 'uv', który ją
-    #       zainstalował (patrz webui_zainstaluj), zna dokładną wersję w swoim
-    #       środowisku narzędzia i wypisuje ją jako "open-webui vX.Y.Z".
-    uv = _uv_binarka()
-    if not uv:
-        return None
-    try:
-        r = subprocess.run([uv, "tool", "list"], capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    dopasowanie = re.search(r"^open-webui\s+v?(\d+\.\d+\.\d+)", r.stdout, re.MULTILINE)
-    return dopasowanie.group(1) if dopasowanie else None
-
-
-def webui_wersja_najnowsza():
-    # WHAT: pyta PyPI o najnowszą opublikowaną wersję pakietu 'open-webui'. Rzuca
-    #       wyjątek przy błędzie sieci - łapie go wywołujący (SprawdzAktualizacjeWorker).
-    # WHY:  'uv tool install'/'uv tool upgrade' i tak instalują z PyPI - to samo
-    #       źródło prawdy, którego użyje sama instalacja, nie osobne repo GitHub.
-    r = requests.get("https://pypi.org/pypi/open-webui/json", timeout=5)
-    r.raise_for_status()
-    return r.json().get("info", {}).get("version") or None
-
-
-def webui_aktualizuj():
-    # WHAT: aktualizuje Open WebUI do najnowszej wersji przez 'uv tool upgrade'.
-    # WHY:  'uv tool upgrade' pamięta oryginalne opcje instalacji (m.in. przypięty
-    #       Python 3.11 z webui_zainstaluj) i reinstaluje w tym samym środowisku
-    #       narzędzia - nie trzeba duplikować 'uv tool install --python 3.11' tutaj.
-    #       Bez pkexec - w przeciwieństwie do Ollamy, to zwykły proces użytkownika.
-    uv = _uv_zapewnij()
-    wynik = subprocess.run(
-        [uv, "tool", "upgrade", "open-webui"],
-        capture_output=True, text=True, timeout=None,
-    )
-    if wynik.returncode != 0:
-        raise RuntimeError(wynik.stderr.strip() or _("uv tool upgrade: nieznany błąd"))
-
-
-PAKIETY_OPCJONALNE_WEBUI = ["ffmpeg", "pandoc", "zstd"]
-
-
-def webui_zainstaluj_opcjonalne():
-    # WHAT: instaluje pakiety systemowe potrzebne do PEŁNEJ funkcjonalności WebUI
-    #       (transkrypcja audio, import PDF/Word do RAG) - ffmpeg, pandoc, zstd.
-    # WHY:  to jedyny krok instalacji WebUI wymagający roota - reszta (webui_zainstaluj,
-    #       'uv tool install') celowo działa bez uprawnień administratora. Robimy to
-    #       przez ten sam pkexec (dialog polkit KDE) co start/stop usługi Ollama, ale
-    #       TYLKO na wyraźne życzenie użytkownika (patrz klik_webui) - te pakiety są
-    #       opcjonalne, WebUI działa i bez nich, tylko bez tych dwóch funkcji.
-    _pkexec(["apt-get", "install", "-y", *PAKIETY_OPCJONALNE_WEBUI])
-
-
-def _webui_port():
-    try:
-        return int(_ustawienia().value("webui/port", WEBUI_PORT_DOMYSLNY))
-    except (TypeError, ValueError):
-        return WEBUI_PORT_DOMYSLNY
-
-
-def _webui_url():
-    return f"http://localhost:{_webui_port()}"
-
-
-def webui_ustawienie(klucz, domyslnie):
-    # WHAT: przełączniki z karty "Ustawienia" ekranu Open WebUI (QSettings "webui/...").
-    return _ustawienia().value(f"webui/{klucz}", domyslnie, type=bool)
-
-
-def webui_zapisz_ustawienie(klucz, wartosc):
-    _ustawienia().setValue(f"webui/{klucz}", wartosc)
-
-
-def _webui_dziala():
-    try:
-        r = requests.get(_webui_url(), timeout=1)
-        return r.status_code < 500
-    except requests.RequestException:
-        return False
-
-
-def webui_uruchom():
-    # WHAT: jeśli WebUI już odpowiada - nic nie rób. Jeśli nie - zapisz/odśwież
-    #       jego usługę systemd --user i ją wystartuj, potem poczekaj, aż odpowie.
-    # WHY:  ta sama usługa --user co przy autostarcie (_zapisz_webui_unit) - jedna
-    #       spójna droga uruchamiania, dzięki czemu "Zatrzymaj" (webui_zatrzymaj)
-    #       zawsze działa, niezależnie od tego, czy WebUI wystartowało z tego
-    #       przycisku, czy z włączonego wcześniej autostartu.
-    if _webui_dziala():
-        return
-    _zapisz_webui_unit()
-    _systemctl_user(["start", "open-webui.service"])
-
-    # WHY: 3 minuty zamiast 30 s - pierwsze uruchomienie robi migracje bazy
-    #      i potrafi ściągnąć domyślny model embeddingowy do RAG.
-    for _ in range(180):
-        if _webui_dziala():
-            return
-        time.sleep(1)
-
-    raise RuntimeError(
-        _("WebUI nie odpowiedziało w ciągu 3 minut. Log usługi: journalctl --user -u open-webui -e")
-    )
 
 
 def webui_zatrzymaj():
@@ -938,6 +812,39 @@ def _webui_service_sciezka():
     return Path.home() / ".config" / "systemd" / "user" / "open-webui.service"
 
 
+def webui_odinstaluj():
+    # WHAT: zatrzymuje Open WebUI, usuwa jego usługę --user i sam program ('uv tool uninstall').
+    # WHY:  dane WebUI (baza kont i rozmów) leżą W katalogu narzędzia uv
+    #       (webui_katalog_danych), więc znikają razem z programem - okno pyta o to
+    #       osobno i proponuje kopię zapasową, zanim tu dojdzie.
+    #       'uv' sprawdzamy NA POCZĄTKU: bez niego (WebUI zainstalowany inaczej) nie
+    #       ruszamy niczego, zamiast zostawić pół-usuniętą instalację.
+    uv = _uv_binarka()
+    if not uv:
+        raise RuntimeError(_("Nie znaleziono narzędzia 'uv' - Open WebUI zainstalowano inaczej "
+                             "niż przez ten program. Usuń go tak, jak był instalowany."))
+    try:
+        webui_zatrzymaj()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        pass  # WHY: nie działał albo usługa już nie istnieje - usuwamy dalej
+    sciezka = _webui_service_sciezka()
+    if sciezka.exists():
+        try:
+            _systemctl_user(["disable", "open-webui.service"])
+        except RuntimeError:
+            pass
+        sciezka.unlink()
+        try:
+            _systemctl_user(["daemon-reload"])
+        except RuntimeError:
+            pass
+    wynik = subprocess.run([uv, "tool", "uninstall", "open-webui"],
+                           capture_output=True, text=True, timeout=300)
+    if wynik.returncode != 0:
+        raise RuntimeError(wynik.stderr.strip()
+                           or _("uv tool uninstall: kod wyjścia {kod}").format(kod=wynik.returncode))
+
+
 def _systemctl_user(args):
     # WHAT: jak _pkexec, tylko dla 'systemctl --user' - podnosi wyjątek z treścią
     #       stderr przy błędzie.
@@ -953,47 +860,6 @@ def _systemctl_user(args):
         )
 
 
-def webui_autostart_wlaczony():
-    # WHAT: sprawdza, czy usługa --user open-webui jest włączona (autostart po zalogowaniu).
-    # WHY:  nieuprzywilejowane zapytanie, jak _systemctl_query, tylko w trybie --user.
-    r = subprocess.run(
-        ["systemctl", "--user", "is-enabled", "open-webui.service"],
-        capture_output=True, text=True, timeout=3,
-    )
-    return r.stdout.strip() == "enabled"
-
-
-def _zapisz_webui_unit():
-    # WHAT: (re)zapisuje plik usługi systemd --user dla Open WebUI i przeładowuje systemd.
-    # WHY:  wspólne dla ręcznego uruchamiania i włączania autostartu - jedna prawda
-    #       o tym, jak wygląda usługa (ExecStart, zmienne środowiskowe), zamiast
-    #       dwóch osobnych dróg startowania, które trzeba by osobno zatrzymywać.
-    binarka = webui_binarka()
-    if not binarka:
-        raise RuntimeError(_("Open WebUI nie jest zainstalowane."))
-    tresc = (
-        "[Unit]\n"
-        "Description=Open WebUI\n"
-        "After=network.target\n"
-        "\n"
-        "[Service]\n"
-        f"ExecStart={binarka} serve --port {_webui_port()}\n"
-        f"Environment=OLLAMA_BASE_URL={OLLAMA_URL}\n"
-        # WHY: WEBUI_AUTH=False tylko gdy użytkownik świadomie wyłączył logowanie -
-        #      Open WebUI pozwala na to wyłącznie przy pustej bazie kont (patrz
-        #      webui_liczba_kont), w innym wypadku logowanie przestałoby działać.
-        + ("" if webui_ustawienie("logowanie", True) else "Environment=WEBUI_AUTH=False\n") +
-        "Restart=on-failure\n"
-        "\n"
-        "[Install]\n"
-        "WantedBy=default.target\n"
-    )
-    sciezka = _webui_service_sciezka()
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    sciezka.write_text(tresc)
-    _systemctl_user(["daemon-reload"])
-
-
 def webui_katalog_danych():
     # WHAT: katalog z danymi Open WebUI (baza czatów, wgrane pliki) albo None.
     # WHY:  'uv tool install' trzyma pakiet w ~/.local/share/uv/tools/open-webui,
@@ -1004,57 +870,6 @@ def webui_katalog_danych():
         if kandydat.is_dir():
             return kandydat
     return None
-
-
-def _webui_baza():
-    katalog = webui_katalog_danych()
-    baza = katalog / "webui.db" if katalog else None
-    return baza if baza and baza.exists() else None
-
-
-def webui_liczba_kont():
-    # WHAT: ile kont jest w bazie Open WebUI (None = nie da się sprawdzić).
-    # WHY:  przełącznik "Wymagaj logowania" - WEBUI_AUTH=False działa tylko
-    #       przy pustej bazie kont (routers/auths.py, 0.11.3: inaczej błąd
-    #       EXISTING_USERS i nikt się nie zaloguje).
-    baza = _webui_baza()
-    if not baza:
-        return 0 if webui_katalog_danych() else None
-    try:
-        with sqlite3.connect(f"file:{baza}?mode=ro", uri=True, timeout=2) as polaczenie:
-            return polaczenie.execute('SELECT COUNT(*) FROM "user"').fetchone()[0]
-    except sqlite3.Error:
-        return None
-
-
-def webui_polaczenia_openai():
-    # WHAT: adresy połączeń "OpenAI API" zapisane w bazie Open WebUI.
-    # WHY:  pokazujemy na ekranie WebUI, czy jest już podłączone do routera
-    #       LiteLLM - WebUI trzyma to w swojej bazie (tabela config, klucz
-    #       "openai.api_base_urls"), nie w zmiennych środowiskowych.
-    baza = _webui_baza()
-    if not baza:
-        return []
-    try:
-        with sqlite3.connect(f"file:{baza}?mode=ro", uri=True, timeout=2) as polaczenie:
-            wiersz = polaczenie.execute(
-                "SELECT value FROM config WHERE key = 'openai.api_base_urls'").fetchone()
-            wlaczone = polaczenie.execute(
-                "SELECT value FROM config WHERE key = 'openai.enable'").fetchone()
-    except sqlite3.Error:
-        return []
-    if wlaczone and str(wlaczone[0]).lower() == "false":
-        return []
-    try:
-        return json.loads(wiersz[0]) if wiersz else []
-    except (TypeError, ValueError):
-        return []
-
-
-def webui_podlaczone_do_routera():
-    adresy = [a.rstrip("/") for a in webui_polaczenia_openai()]
-    port = urlparse(LITELLM_URL).port or 4000
-    return any(urlparse(a).port == port for a in adresy)
 
 
 def webui_kopia_zapasowa(plik_zip):
@@ -1078,21 +893,8 @@ def webui_kopia_zapasowa(plik_zip):
         shutil.make_archive(plik_zip, "zip", tymczasowy, "open-webui-data")
 
 
-def webui_autostart(wlacz):
-    # WHAT: włącza/wyłącza autostart Open WebUI po zalogowaniu przez usługę systemd --user.
-    # WHY:  to usługa UŻYTKOWNIKA (nie systemowa jak Ollama) - open-webui i tak żyje
-    #       w katalogu domowym (~/.local/bin, dane w ~/.local/share), więc nie ma
-    #       powodu prosić o roota. 'enable --now'/'disable --now' od razu też
-    #       startuje/zatrzymuje serwer, więc nie trzeba osobno klikać "Uruchom".
-    if wlacz:
-        _zapisz_webui_unit()
-        _systemctl_user(["enable", "--now", "open-webui.service"])
-    else:
-        _systemctl_user(["disable", "--now", "open-webui.service"])
-
-
 # =============================================================================
-#  SearXNG - wyszukiwarka dla czatu, instalowana dla użytkownika (jak Open WebUI)
+#  SearXNG - wyszukiwarka dla czatu, instalowana dla użytkownika (bez roota)
 # =============================================================================
 # WHAT: SearXNG odpytuje zwykłe wyszukiwarki (Google, Bing, DuckDuckGo...) z tego
 #       komputera i oddaje wyniki w JSON - źródło wyników dla wyszukiwania w czacie.
@@ -1402,9 +1204,8 @@ def litellm_zainstalowane():
 
 def litellm_zainstaluj():
     # WHAT: instaluje LiteLLM (z obsługą proxy) przez 'uv tool install'.
-    # WHY:  ten sam wzorzec co Open WebUI (bez Dockera/roota), ale prościej -
-    #       LiteLLM (stan na 2026) wspiera Pythona 3.10-3.13, więc w
-    #       przeciwieństwie do Open WebUI nie trzeba pinować konkretnej wersji.
+    # WHY:  bez Dockera i bez roota; LiteLLM (stan na 2026) wspiera Pythona 3.10-3.13,
+    #       więc nie trzeba pinować konkretnej wersji.
     uv = _uv_zapewnij()
 
     wynik = subprocess.run(
@@ -1416,8 +1217,8 @@ def litellm_zainstaluj():
 
 
 def litellm_wersja_lokalna():
-    # WHAT: czyta zainstalowaną wersję LiteLLM z 'uv tool list' - jak
-    #       webui_wersja_lokalna(). WHY: instalacja szła jako 'litellm[proxy]'
+    # WHAT: czyta zainstalowaną wersję LiteLLM z 'uv tool list'.
+    # WHY:  instalacja szła jako 'litellm[proxy]'
     #       (extra), ale 'uv tool list' i tak rejestruje narzędzie pod nazwą
     #       samego pakietu ("litellm vX.Y.Z"), bez dopisku ekstrasa.
     uv = _uv_binarka()
@@ -1443,7 +1244,7 @@ def litellm_aktualizuj():
     # WHAT: aktualizuje LiteLLM do najnowszej wersji przez 'uv tool upgrade'.
     # WHY:  'uv tool upgrade' pamięta oryginalne opcje instalacji (m.in. extra
     #       '[proxy]' z litellm_zainstaluj) i reinstaluje w tym samym środowisku
-    #       narzędzia. Bez pkexec - tak jak Open WebUI, to zwykły proces użytkownika.
+    #       narzędzia. Bez pkexec - to zwykły proces użytkownika.
     uv = _uv_zapewnij()
     wynik = subprocess.run(
         [uv, "tool", "upgrade", "litellm"],
@@ -1556,7 +1357,7 @@ def _litellm_aliasy():
     # WHAT: aliasy routera z ekranu "Router LiteLLM": [{"alias", "model", "hosty"}].
     #       "hosty" to lista adresów; pusta = wszystkie hosty, które mają ten model.
     # WHY:  alias ("czat", "kod") to stała nazwa dla programów - zmiana modelu za
-    #       aliasem nie wymaga przestawiania Continue/Open WebUI.
+    #       aliasem nie wymaga przestawiania programów (np. Continue).
     try:
         lista = json.loads(_ustawienia().value("litellm/aliasy", "[]") or "[]")
     except (TypeError, ValueError):
@@ -1665,7 +1466,7 @@ def _litellm_service_sciezka():
 
 def _zapisz_litellm_unit():
     # WHAT: (re)zapisuje plik usługi systemd --user dla LiteLLM i przeładowuje systemd.
-    # WHY:  ten sam wzorzec co Open WebUI - jedna droga uruchamiania, żeby
+    # WHY:  jedna droga uruchamiania (systemd --user), żeby
     #       "Zatrzymaj" działało niezależnie od tego, skąd LiteLLM wystartował.
     binarka = litellm_binarka()
     if not binarka:
@@ -2539,13 +2340,12 @@ class ProbnikZasobow:
 
 
 # =============================================================================
-#  Dziennik - wpisy z systemd (Ollama, LiteLLM, Open WebUI) + komunikaty programu
+#  Dziennik - wpisy z systemd (Ollama, LiteLLM, SearXNG) + komunikaty programu
 # =============================================================================
 # WHAT: usługa w dzienniku -> (czy usługa użytkownika, nazwa jednostki systemd).
 USLUGI_DZIENNIKA = {
     "Ollama": (False, f"{SERVICE_NAME}.service"),
     "LiteLLM": (True, "litellm.service"),
-    "Open WebUI": (True, "open-webui.service"),
     "SearXNG": (True, "searxng.service"),
 }
 
@@ -2713,7 +2513,7 @@ class WatekTla(QThread):
 
 
 class RefreshWorker(WatekTla):
-    """Stan usług tego komputera: Ollama (systemd), Open WebUI, LiteLLM.
+    """Stan usług tego komputera: Ollama (systemd), LiteLLM.
 
     WHY: wywołania systemctl i zapytania HTTP nie mogą iść w wątku GUI. Hosty
          i modele mają osobne wątki (HostyWorker, ModeleWorker), bo dotyczą
@@ -2730,9 +2530,8 @@ class RefreshWorker(WatekTla):
             "env_ollama": _usluga_env_wszystkie(),  # WHY: jedno czytanie override.conf - ekran "Ustawienia"
             "ip_allow": _usluga_ip_allow(),
             "api": lokalny.api_dziala(),
+            # WHY: od 1.4.0 tylko "czy jest" - dla przycisku "Odinstaluj Open WebUI" w Ustawieniach
             "webui": webui_zainstalowane(),
-            "webui_autostart": webui_autostart_wlaczony(),
-            "webui_dziala": _webui_dziala(),
             "litellm": litellm_zainstalowane(),
             "litellm_autostart": litellm_autostart_wlaczony(),
             "litellm_dziala": _litellm_dziala(),
@@ -2771,7 +2570,7 @@ class ZasobyWorker(WatekTla):
 
 
 class DziennikWorker(WatekTla):
-    """Nowe wpisy z journald dla Ollamy, LiteLLM i Open WebUI."""
+    """Nowe wpisy z journald dla Ollamy, LiteLLM i SearXNG."""
     wynik = pyqtSignal(list, dict, bool)  # (wpisy, kursory, czy dziennik Ollamy jest dostępny)
 
     def __init__(self, kursory, ollama_przez_pkexec=False):
@@ -3739,8 +3538,8 @@ class SprawdzAktualizacjeWorker(WatekTla):
          Osobny worker (nie ActionWorker) - potrzebujemy z powrotem STRUKTURY
          danych (obie wersje + czy jest aktualizacja), nie tylko tekstu komunikatu.
          Ogólny - przyjmuje funkcje "wersja lokalna"/"wersja najnowsza" w
-         konstruktorze, żeby nie duplikować tej samej logiki dla Ollamy i Open
-         WebUI (dwa różne miejsca w oknie wołają ten sam worker z różnymi funkcjami).
+         konstruktorze, żeby nie duplikować tej samej logiki dla Ollamy, LiteLLM
+         i SearXNG (różne miejsca w oknie wołają ten sam worker z różnymi funkcjami).
     """
     # {"blad": str|None, "lokalna": str|None, "najnowsza": str|None, "dostepna": bool}
     wynik = pyqtSignal(dict)
@@ -4183,84 +3982,6 @@ class DialogConfigContinue(QDialog):
         QApplication.clipboard().setText(self.pole_tresc.toPlainText())
 
 
-class DialogPolaczenieWebUI(QDialog):
-    """Instrukcja ręcznego podłączenia agregatora LiteLLM w Open WebUI.
-
-    WHY: appka NIE wpisuje tego sama. Open WebUI trzyma połączenia w swojej bazie
-         (webui.db) i zmienne środowiskowe (OPENAI_API_BASE_URLS) traktuje tylko
-         jako wartości domyślne - po pierwszym starcie wygrywa baza, więc wpis
-         w usłudze nic by nie zmienił (sprawdzone w kodzie Open WebUI 0.11.3,
-         models/config.py). Zapis wprost do bazy byłby kruchy przy aktualizacjach
-         WebUI. Wystarczy JEDEN wpis - LiteLLM zbiera modele ze wszystkich hostów,
-         więc nowy host to tylko "Uruchom ponownie" LiteLLM, bez ruszania WebUI.
-    """
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(_("Połączenie dla Open WebUI"))
-        self.setMinimumWidth(560)
-        self.adres = f"{LITELLM_URL}/v1"
-        ip = _adres_ip_lan()
-        # WHY: WebUI na innym komputerze w sieci nie dosięgnie "localhost" -
-        #      dla niego trzeba podać IP tego komputera (LiteLLM słucha na 0.0.0.0).
-        self.adres_lan = f"http://{ip}:{urlparse(LITELLM_URL).port or 4000}/v1" if ip else None
-        layout = QVBoxLayout(self)
-
-        lbl_kroki = QLabel(_(
-            "Open WebUI pokaże modele ze wszystkich hostów, gdy podłączysz je raz do "
-            "agregatora LiteLLM:\n"
-            "1. W Open WebUI otwórz: Panel administratora → Ustawienia → Połączenia "
-            "(Admin Panel → Settings → Connections).\n"
-            "2. W sekcji \"OpenAI API\" kliknij \"+\" (dodaj połączenie).\n"
-            "3. URL: {adres}\n"
-            "4. Klucz: {klucz}\n"
-            "5. Zapisz i odśwież stronę WebUI - modele pojawią się na liście wyboru.\n"
-            "Nowy host? Dodaj go do listy serwerów u góry okna i kliknij \"Uruchom ponownie\" "
-            "przy LiteLLM - w WebUI wystarczy odświeżyć stronę. LiteLLM musi być "
-            "uruchomione (karta wyżej)."
-        ).format(
-            adres=self.adres,
-            klucz=_litellm_klucz() or _(
-                "zostaw puste (jeśli WebUI nie pozwoli zapisać bez klucza, wpisz cokolwiek, "
-                "np. none - LiteLLM bez hasła go nie sprawdza)."
-            ),
-        ))
-        lbl_kroki.setWordWrap(True)
-        lbl_kroki.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(lbl_kroki)
-
-        if self.adres_lan:
-            lbl_lan = QLabel(_(
-                "Open WebUI na innym komputerze w sieci? Zamiast localhost wpisz: <b>{adres}</b>"
-            ).format(adres=self.adres_lan))
-            lbl_lan.setWordWrap(True)
-            lbl_lan.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            layout.addWidget(lbl_lan)
-
-        # WHY: WebUI łączy się też wprost z lokalną Ollamą (OLLAMA_BASE_URL w usłudze),
-        #      więc lokalne modele widać dwa razy - raz z Ollamy, raz przez LiteLLM.
-        lbl_duplikaty = QLabel(_(
-            "Wskazówka: lokalne modele mogą pojawić się dwa razy (z Ollamy i z LiteLLM). "
-            "Żeby tego uniknąć, wyłącz w tym samym miejscu połączenie \"Ollama API\"."
-        ))
-        lbl_duplikaty.setWordWrap(True)
-        layout.addWidget(lbl_duplikaty)
-
-        pasek = QHBoxLayout()
-        pasek.addStretch(1)
-        btn_adres = QPushButton(_("Kopiuj adres"))
-        btn_adres.clicked.connect(lambda: QApplication.clipboard().setText(self.adres))
-        pasek.addWidget(btn_adres)
-        if self.adres_lan:
-            btn_adres_lan = QPushButton(_("Kopiuj adres w sieci"))
-            btn_adres_lan.clicked.connect(lambda: QApplication.clipboard().setText(self.adres_lan))
-            pasek.addWidget(btn_adres_lan)
-        btn_zamknij = QPushButton(_("Zamknij"))
-        btn_zamknij.clicked.connect(self.accept)
-        pasek.addWidget(btn_zamknij)
-        layout.addLayout(pasek)
-
-
 # =============================================================================
 #  Wygląd z makiet: kolory z theme.qss, ikony SVG, własne widżety
 #  (patrz CLAUDE.md, sekcja "Makiety interfejsu")
@@ -4282,9 +4003,8 @@ def _wlasciwosc_koloru(nazwa, domyslny):
 
 
 # WHAT: załączniki czatu - zdjęcia idą do modelu jako obraz (pole "images" w /api/chat),
-#       pliki tekstowe jako tekst w wiadomości.
-# WHY:  PDF/Word/arkusze świadomie NIE - trzeba je rozbierać na tekst (nowe zależności),
-#       a duże dokumenty i tak nie mieszczą się w kontekście; to robi Open WebUI (RAG).
+#       pliki tekstowe i dokumenty (PDF, Office, ODF, EPUB) jako wyciągnięty tekst,
+#       duże pliki przez lekki RAG (fragmenty + wektory z Ollamy).
 _ROZSZERZENIA_OBRAZOW = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 # WHY: dokumenty, z których tekst wyciągamy sami - formaty Office/LibreOffice/EPUB to ZIP
 #      z plikami XML (wystarczy biblioteka standardowa), PDF czyta QtPdf z rodziny Qt
@@ -4346,8 +4066,7 @@ def wczytaj_zalacznik(sciezka):
         return {"typ": "do_odczytu", "nazwa": sciezka.name, "rozmiar": sciezka.stat().st_size,
                 "sciezka": str(sciezka)}
     if sciezka.stat().st_size > _MAKS_PLIK_TEKSTOWY:
-        raise ValueError(f"{sciezka.name}: " + _("plik jest za duży na czat (ponad 20 MB) - większe dokumenty "
-                                                 "obsłuży Open WebUI"))
+        raise ValueError(f"{sciezka.name}: " + _("plik jest za duży na czat (ponad 20 MB)"))
     dane = sciezka.read_bytes()
     # WHY: plik tekstowy = UTF-8 bez bajtów zerowych; wszystko inne to plik binarny
     #      (program, archiwum...), którego model i tak by nie zrozumiał
@@ -4366,8 +4085,7 @@ def zalacznik_z_tekstu(nazwa, tekst):
     #       limity liczone od TEKSTU, nie od pliku (2 MB .xlsx potrafi dać 10 MB tekstu).
     rozmiar = len(tekst.encode("utf-8"))
     if rozmiar > _MAKS_PLIK_TEKSTOWY:
-        raise ValueError(f"{nazwa}: " + _("plik jest za duży na czat (ponad 20 MB) - większe dokumenty "
-                                          "obsłuży Open WebUI"))
+        raise ValueError(f"{nazwa}: " + _("plik jest za duży na czat (ponad 20 MB)"))
     if not tekst.strip():
         raise ValueError(f"{nazwa}: " + _("w pliku nie ma żadnego tekstu"))
     typ = "dokument" if rozmiar > _DUZY_PLIK_TEKSTOWY else "tekst"
@@ -6002,6 +5720,7 @@ class Paleta(QWidget):
     boczny = _wlasciwosc_koloru("boczny", "#808080")
     bocznyWybrany = _wlasciwosc_koloru("bocznyWybrany", "#808080")
     ok = _wlasciwosc_koloru("ok", "#808080")
+    kawa = _wlasciwosc_koloru("kawa", "#808080")  # WHY: kolor akcentu buycoffee.to (link wsparcia)
 
     def __init__(self):
         super().__init__()
@@ -6019,8 +5738,10 @@ _IKONY_SVG = {
              '<path d="M7 7.5h.01M7 16.5h.01"/>',
     "router": '<path d="M4 7h14l-3-3M20 17H6l3 3"/>',
     "modele": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
-    "webui": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
     "dziennik": '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>',
+    # WHY: kubek z ramki "Postaw mi kawę" na stronie projektu (przesunięty o 1 w dół: tam viewBox 24x22)
+    "kawa": '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/>'
+            '<path d="M7 3v3M10 3v3M13 3v3"/>',
     "ustawienia": '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
     "odswiez": '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
@@ -6327,78 +6048,6 @@ class SchematRoutera(QWidget):
             self._tekst(malarz, QRectF(x_h + 30, y_h[i] + 26, s_h - 38, 18), opis, self.kolorWyciszony, mala)
 
 
-def _miniatura_czatu(szer, wys, duza=False):
-    # WHAT: szkic okna czatu z makiet (Panel główny, Open WebUI) z ramek QSS.
-    # WHY:  czysta dekoracja - mówi bez słów "to jest czat w przeglądarce".
-    ramka = QFrame()
-    ramka.setObjectName("thumb")
-    ramka.setFixedSize(szer, wys)
-    v = QVBoxLayout(ramka)
-    v.setContentsMargins(0, 0, 0, 0)
-    v.setSpacing(0)
-    if duza:
-        pasek = QFrame()
-        pasek.setObjectName("thumbBar")
-        pasek.setFixedHeight(24)
-        hp = QHBoxLayout(pasek)
-        hp.setContentsMargins(10, 0, 40, 0)
-        hp.setSpacing(6)
-        for _i in range(2):
-            kropka = QFrame()
-            kropka.setObjectName("thumbDot")
-            kropka.setFixedSize(8, 8)
-            hp.addWidget(kropka)
-        adres = QFrame()
-        adres.setObjectName("thumbUrl")
-        adres.setFixedHeight(12)
-        hp.addSpacing(24)
-        hp.addWidget(adres, 1)
-        v.addWidget(pasek)
-    srodek = QHBoxLayout()
-    srodek.setSpacing(0)
-    boczny = QFrame()
-    boczny.setObjectName("thumbSide")
-    boczny.setFixedWidth(90 if duza else 34)
-    vb = QVBoxLayout(boczny)
-    vb.setContentsMargins(10 if duza else 6, 12 if duza else 8, 10 if duza else 6, 8)
-    vb.setSpacing(7 if duza else 5)
-    for i in range(4 if duza else 3):
-        linia = QFrame()
-        linia.setObjectName("thumbLine" if i or not duza else "thumbLineStrong")
-        linia.setFixedHeight(8 if duza else 5)
-        vb.addWidget(linia)
-    vb.addStretch(1)
-    srodek.addWidget(boczny)
-    czat = QVBoxLayout()
-    czat.setContentsMargins(14 if duza else 8, 14 if duza else 10, 14 if duza else 8, 10)
-    czat.setSpacing(10 if duza else 6)
-
-    def _dymek(nazwa, wysokosc, szerokosc, prawo=False):
-        dymek = QFrame()
-        dymek.setObjectName(nazwa)
-        dymek.setFixedHeight(wysokosc)
-        dymek.setFixedWidth(szerokosc)
-        czat.addWidget(dymek, alignment=Qt.AlignmentFlag.AlignRight if prawo else Qt.AlignmentFlag.AlignLeft)
-
-    szer_czatu = szer - (90 if duza else 34) - (28 if duza else 16)
-    if duza:
-        etykieta = QLabel("model: czat")
-        etykieta.setObjectName("thumbCaption")
-        czat.addWidget(etykieta, alignment=Qt.AlignmentFlag.AlignHCenter)
-    else:
-        _dymek("thumbLine", 6, int(szer_czatu * 0.6))
-    _dymek("thumbBubble", 14 if not duza else 26, int(szer_czatu * (1 if not duza else 0.7)), duza)
-    _dymek("thumbBubbleMine", 14 if not duza else 44, int(szer_czatu * (0.8 if not duza else 0.85)), not duza)
-    czat.addStretch(1)
-    pole = QFrame()
-    pole.setObjectName("thumbInput")
-    pole.setFixedHeight(26 if duza else 12)
-    czat.addWidget(pole)
-    srodek.addLayout(czat, 1)
-    v.addLayout(srodek, 1)
-    return ramka
-
-
 class PilnujWysokosci(QObject):
     """Filtr zdarzeń: minimalna wysokość widżetu = wysokość jego zawiniętych tekstów.
 
@@ -6497,7 +6146,7 @@ class DialogAlias(QDialog):
         self._wybrane = set(alias.get("hosty", [])) if alias else set()
         self._wypelnij_hosty()
 
-        opis = _etykieta(_("Programy (Open WebUI, Continue) wybierają alias zamiast nazwy modelu - "
+        opis = _etykieta(_("Programy (np. Continue) wybierają alias zamiast nazwy modelu - "
                            "model za aliasem zmienisz tutaj, bez przestawiania programów."), "muted")
         opis.setWordWrap(True)
         layout.addWidget(opis)
@@ -6693,8 +6342,8 @@ def ustaw_wpis_menu_appimage(wlacz):
             "[Desktop Entry]\n"
             "Type=Application\n"
             f"Name={NAZWA_PROGRAMU}\n"
-            "Comment=Control panel for your local AI stack (Ollama, LiteLLM, Open WebUI)\n"
-            "Comment[pl]=Panel sterowania lokalnym stosem AI (Ollama, LiteLLM, Open WebUI)\n"
+            "Comment=Control panel for your local AI stack (Ollama, LiteLLM, chat)\n"
+            "Comment[pl]=Panel sterowania lokalnym stosem AI (Ollama, LiteLLM, czat)\n"
             f"Exec={_polecenie_programu()}\n"
             f"Icon={ID_PROGRAMU}\n"
             "Categories=Utility;\n"
@@ -6884,8 +6533,7 @@ class OknoZasobnika(QWidget):
         vu.setSpacing(0)
         self._wiersze = {}
         for i, (klucz, nazwa, slot) in enumerate((("ollama", "Ollama", okno.przelacz_ollame),
-                                                  ("litellm", _("Router LiteLLM"), okno.przelacz_litellm),
-                                                  ("webui", "Open WebUI", okno.przelacz_webui))):
+                                                  ("litellm", _("Router LiteLLM"), okno.przelacz_litellm))):
             wiersz = QFrame()
             wiersz.setObjectName("trayRow")
             wiersz.setProperty("first", "true" if i == 0 else "false")
@@ -6938,27 +6586,17 @@ class OknoZasobnika(QWidget):
         self.btn_czat.setObjectName("trayPrimary")
         self.btn_czat.setIcon(ikona("czat", PALETA.naAkcencie, rozmiar=16, grubosc=2.2))
         self.btn_czat.clicked.connect(lambda: self._i_zamknij(okno.otworz_czat))
-        # WHAT: obok czatu mały przycisk do Open WebUI - tylko, gdy WebUI działa
-        #       (układ 70/30, prośba użytkownika); odświeżany w odswiez().
-        self.btn_webui = QPushButton("WebUI")
-        self.btn_webui.setObjectName("trayButton")
-        self.btn_webui.setIcon(ikona("otworz", PALETA.tekst, rozmiar=15, grubosc=2))
-        self.btn_webui.setToolTip(_("Otwórz Open WebUI w przeglądarce"))
-        self.btn_webui.clicked.connect(lambda: self._i_zamknij(okno.otworz_webui))
-        self.btn_webui.hide()
-        rzad_czatu = QHBoxLayout()
-        rzad_czatu.setSpacing(8)
-        rzad_czatu.addWidget(self.btn_czat, 7)
-        rzad_czatu.addWidget(self.btn_webui, 3)
-        v.addLayout(rzad_czatu)
+        v.addWidget(self.btn_czat)
         btn_panel = QPushButton(_("Otwórz panel zarządzania"))
         btn_panel.setObjectName("trayButton")
         btn_panel.clicked.connect(lambda: self._i_zamknij(okno.pokaz_okno))
         v.addWidget(btn_panel)
-        # WHY: 560 px jak w makiecie - przy wszystkich usługach; bez niektórych
-        #      okienko kurczy się o schowane wiersze (_dopasuj_wysokosc)
+        # WHY: 560 px jak w makiecie - ale makieta miała trzy usługi (z Open WebUI, usuniętym
+        #      w 1.4.0), więc o jeden wiersz mniej; bez niektórych usług okienko kurczy się
+        #      dalej o schowane wiersze (_dopasuj_wysokosc)
         self._pelna_wysokosc = self._wysokosc_ukladu()
-        self.setFixedHeight(560)
+        self._wysokosc = 560 - self._wiersze["ollama"][2].parentWidget().sizeHint().height()
+        self.setFixedHeight(self._wysokosc)
 
     def _i_zamknij(self, akcja):
         self.hide()
@@ -6987,12 +6625,10 @@ class OknoZasobnika(QWidget):
         stan = okno._stan
         if stan:
             uslugi = {"ollama": (stan["zainstalowana"], stan["active"]),
-                      "litellm": (stan["litellm"], stan["litellm_dziala"]),
-                      "webui": (stan["webui"], stan["webui_dziala"])}
+                      "litellm": (stan["litellm"], stan["litellm_dziala"])}
             online = sum(1 for srv in okno.serwery if (okno._hosty_stan.get(srv["adres"]) or {}).get("online"))
             opisy = {"ollama": _("{n} z {m} hostów online").format(n=online, m=len(okno.serwery)),
-                     "litellm": f":{urlparse(LITELLM_URL).port or 4000}",
-                     "webui": f":{_webui_port()}"}
+                     "litellm": f":{urlparse(LITELLM_URL).port or 4000}"}
             # WHAT: wiersze usług, których nie ma, znikają (jak w pasku bocznym i Ustawieniach
             #       głównego okna); instalacja jest na panelu głównym.
             widoczne = [k for k, (z, _d) in uslugi.items() if z]
@@ -7006,7 +6642,6 @@ class OknoZasobnika(QWidget):
                     _odswiez_styl(wiersz)
                 self._ramka_uslug.setVisible(bool(widoczne))
                 self._dopasuj_wysokosc()
-            self.btn_webui.setVisible(stan["webui_dziala"])
             for klucz, (zainstalowana, dziala) in uslugi.items():
                 kropka, opis, przelacznik = self._wiersze[klucz]
                 kropka.setProperty("state", "ok" if dziala else "off")
@@ -7069,8 +6704,8 @@ class OknoZasobnika(QWidget):
         return self.sizeHint().height()
 
     def _dopasuj_wysokosc(self):
-        # WHAT: okienko krótsze dokładnie o schowane wiersze usług i "Otwórz czat".
-        self.setFixedHeight(560 - max(0, self._pelna_wysokosc - self._wysokosc_ukladu()))
+        # WHAT: okienko krótsze dokładnie o schowane wiersze usług.
+        self.setFixedHeight(self._wysokosc - max(0, self._pelna_wysokosc - self._wysokosc_ukladu()))
 
     def pokaz_przy(self, punkt):
         # WHAT: okienko przy kursorze (czyli przy ikonie), w całości na ekranie.
@@ -8492,7 +8127,6 @@ class MainWindow(QMainWindow):
         self._workers = []              # WHY: trzymamy referencje, by wątki nie zniknęły w trakcie
         self._watki = {}                # WHY: rodzaj zadania -> wątek; jedno zadanie danego rodzaju naraz
         self._ustawienia_wczytane = False
-        self._webui_info = {}
         self._wersje = {}
         self._ostatnie_zasoby = None    # WHY: ostatnia próbka zasobów - pokazuje ją też okienko zasobnika
         self.zasobnik = None            # WHY: ikona w zasobniku (QSystemTrayIcon), gdy włączona w Ustawieniach
@@ -8542,7 +8176,7 @@ class MainWindow(QMainWindow):
     # --- Budowa okna ---------------------------------------------------------
     def _sekcje(self):
         # WHAT: ekrany w kolejności paska bocznego - u góry codzienna praca
-        #       (panel, hosty, modele), na dole router, Open WebUI, ustawienia
+        #       (panel, hosty, modele, czat), na dole router, ustawienia
         #       i dziennik (patrz _SEKCJE_NA_DOLE).
         # WHY:  układ wskazany przez użytkownika (2026-10-29), inny niż w makiecie.
         return [
@@ -8551,14 +8185,13 @@ class MainWindow(QMainWindow):
             ("modele", "modele", _("Modele"), self._strona_modele),
             ("czat", "czat", _("Czat"), self._strona_czat),
             ("router", "router", _("Router LiteLLM"), self._strona_router),
-            ("webui", "webui", _("Open WebUI"), self._strona_webui),
             ("ustawienia", "ustawienia", _("Ustawienia"), self._strona_ustawienia),
             ("dziennik", "dziennik", _("Dziennik"), self._strona_dziennik),
         ]
 
     # WHAT: sekcje w dolnej grupie paska bocznego (nad linkiem do repozytorium) -
     #       usługi, separator, a pod nim ustawienia i dziennik programu.
-    _SEKCJE_NA_DOLE = ("router", "webui")
+    _SEKCJE_NA_DOLE = ("router",)
     _SEKCJE_PROGRAMU = ("ustawienia", "dziennik")
 
     def _buduj_ui(self):
@@ -8588,9 +8221,8 @@ class MainWindow(QMainWindow):
         glowny.addWidget(self.strony, 1)
         self.statusBar().setSizeGripEnabled(False)
         # WHY: przed pierwszym odczytem stanu (RefreshWorker) - szybkie sprawdzenie
-        #      binarek, żeby pozycje routera/WebUI nie mrugały przy starcie
-        self._pokaz_sekcje_uslug(self._stan or {"litellm": litellm_zainstalowane(),
-                                                "webui": webui_zainstalowane()})
+        #      binarki, żeby pozycja routera nie mrugała przy starcie
+        self._pokaz_sekcje_uslug(self._stan or {"litellm": litellm_zainstalowane()})
         self._przejdz(self._strona)
         if self._stan:
             self._po_odswiezeniu(self._stan)
@@ -8666,7 +8298,7 @@ class MainWindow(QMainWindow):
         separator.setObjectName("sidebarSeparator")
         separator.setFixedHeight(1)
         # WHY: w osobnym widżecie, żeby dało się schować separator razem z marginesami
-        #      (gdy nie ma ani routera, ani Open WebUI - patrz _pokaz_sekcje_uslug)
+        #      (gdy nie ma routera - patrz _pokaz_sekcje_uslug)
         self.ramka_separatora = QWidget()
         self.ramka_separatora.setObjectName("sidebarSeparatorRow")
         ramka_separatora = QHBoxLayout(self.ramka_separatora)
@@ -8675,6 +8307,17 @@ class MainWindow(QMainWindow):
         v.addWidget(self.ramka_separatora)
         v.addWidget(self.lista_programu)
 
+        # WHAT: link wsparcia (buycoffee.to) nad adresem repozytorium.
+        # WHY:  prośba użytkownika (2026-12-07) - ten sam link i tekst co w README i na stronie
+        #       (zestaw "Wsparcie buycoffee.to"); mały, żeby nie przeszkadzał w pracy.
+        kawa = QPushButton(_("Postaw mi kawę"))
+        kawa.setObjectName("sidebarCoffee")
+        kawa.setIcon(ikona("kawa", PALETA.kawa, rozmiar=16, grubosc=1.8))
+        kawa.setToolTip(_("Ten program jest darmowy i otwarty, i taki zostanie. Jeśli Ci się przydaje, "
+                          "możesz postawić mi kawę.") + "\nbuycoffee.to/cyryllo")
+        kawa.setCursor(Qt.CursorShape.PointingHandCursor)
+        kawa.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://buycoffee.to/cyryllo")))
+        v.addWidget(kawa)
         link = QPushButton("github.com/cyryllo/LamaDeck")
         link.setObjectName("sidebarLink")
         link.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -8705,8 +8348,6 @@ class MainWindow(QMainWindow):
             self.odswiez_modele()
         if klucz == "router":
             self.odswiez_liste_agregatora()
-        if klucz == "webui":
-            self.odswiez_info_webui()
         if klucz == "ustawienia":
             self.odswiez_wersje()
             self.odswiez_modele()  # WHY: lista modeli embeddingów w karcie "Czat"
@@ -8838,11 +8479,11 @@ class MainWindow(QMainWindow):
         lista.setFixedHeight(sum(lista.sizeHintForRow(i) for i in wiersze) + 2 * lista.frameWidth() + 4)
 
     def _pokaz_sekcje_uslug(self, stan):
-        # WHAT: "Router LiteLLM" i "Open WebUI" w pasku bocznym tylko, gdy są zainstalowane.
+        # WHAT: "Router LiteLLM" w pasku bocznym tylko, gdy jest zainstalowany.
         # WHY:  prośba użytkownika - kto ich nie używa, ma krótsze menu. Instalacja
         #       zostaje na panelu głównym (przycisk "Zainstaluj" w karcie usługi),
         #       a po niej pozycja sama się pojawia przy kolejnym odświeżeniu (10 s).
-        ukryte = {"router": not stan.get("litellm"), "webui": not stan.get("webui")}
+        ukryte = {"router": not stan.get("litellm")}
         lista = self.lista_dolna
         for i in range(lista.count()):
             klucz = lista.item(i).data(Qt.ItemDataRole.UserRole)
@@ -8855,12 +8496,11 @@ class MainWindow(QMainWindow):
             self._przejdz("panel")  # WHY: usługę odinstalowano, gdy jej ekran był otwarty
 
     def _po_odswiezeniu(self, stan):
-        # WHAT: stan usług tego komputera -> panel główny, ekran WebUI, Router, Ustawienia.
+        # WHAT: stan usług tego komputera -> panel główny, Router, Ustawienia.
         self._stan = stan
         self._pokaz_sekcje_uslug(stan)
         self._odswiez_zasobnik()
         self._odswiez_panel_uslug(stan)
-        self._odswiez_webui(stan)
         self._odswiez_router_stan(stan)
         self._odswiez_ustawienia(stan)
 
@@ -8898,8 +8538,8 @@ class MainWindow(QMainWindow):
         siatka.setSpacing(18)
         siatka.addWidget(self._karta_panel_ollama(), 0, 0)
         siatka.addWidget(self._karta_panel_router(), 0, 1)
-        siatka.addWidget(self._karta_panel_webui(), 1, 0)
-        siatka.addWidget(self._karta_panel_zasoby(), 1, 1)
+        # WHY: od 1.4.0 bez karty Open WebUI - zasoby komputera na całą szerokość
+        siatka.addWidget(self._karta_panel_zasoby(), 1, 0, 1, 2)
         for i in range(2):
             siatka.setColumnStretch(i, 1)
             siatka.setRowStretch(i, 1)
@@ -8990,27 +8630,6 @@ class MainWindow(QMainWindow):
         self._odswiez_panel_routera()
         return karta
 
-    def _karta_panel_webui(self):
-        karta, uk = self._karta()
-        (self.lbl_wu_podtytul, self.pill_wu, self.sw_wu, self.btn_wu_instaluj) = self._naglowek_karty(
-            uk, "Open WebUI", podtytul_mono=True)
-        self.sw_wu.clicked.connect(self.przelacz_webui)
-        self.btn_wu_instaluj.clicked.connect(self.zainstaluj_webui)
-        srodek = QHBoxLayout()
-        srodek.setSpacing(16)
-        lewa = QVBoxLayout()
-        lewa.setSpacing(10)
-        lewa.addStretch(1)
-        self.btn_wu_panel = self._przycisk(_("Otwórz w przeglądarce"), "otworz", "launchSmall", self.otworz_webui)
-        self.btn_wu_panel.setIcon(ikona("otworz", PALETA.naAkcencie, rozmiar=18, grubosc=2.2))
-        self.btn_wu_panel.setIconSize(QSize(18, 18))
-        lewa.addWidget(self.btn_wu_panel)
-        lewa.addWidget(_etykieta(_("Jedno kliknięcie, bez logowania do terminala."), "muted"))
-        lewa.addStretch(1)
-        srodek.addLayout(lewa, 1)
-        srodek.addWidget(_miniatura_czatu(150, 100), alignment=Qt.AlignmentFlag.AlignVCenter)
-        uk.addLayout(srodek, 1)
-        return karta
 
     def _karta_panel_zasoby(self):
         karta, uk = self._karta()
@@ -9039,7 +8658,7 @@ class MainWindow(QMainWindow):
         return karta
 
     def _odswiez_panel_uslug(self, stan):
-        # WHAT: plakietki, przełączniki i przyciski instalacji trzech usług.
+        # WHAT: plakietki, przełączniki i przyciski instalacji usług (Ollama, LiteLLM).
         def _usluga(pill, przelacznik, instaluj, zainstalowana, dziala, w_toku, nazwa_zatrzymana):
             instaluj.setVisible(not zainstalowana)
             przelacznik.setVisible(zainstalowana)
@@ -9057,22 +8676,8 @@ class MainWindow(QMainWindow):
                 self._w_toku("ollama"), _("Zatrzymana"))
         _usluga(self.pill_ll, self.sw_ll, self.btn_ll_instaluj, stan["litellm"], stan["litellm_dziala"],
                 self._w_toku("litellm"), _("Zatrzymany"))
-        _usluga(self.pill_wu, self.sw_wu, self.btn_wu_instaluj, stan["webui"], stan["webui_dziala"],
-                self._w_toku("webui"), _("Zatrzymane"))
 
-        polaczone = self._webui_info.get("router")
-        self.lbl_wu_podtytul.setText(
-            f"localhost:{_webui_port()} · " + (_("połączony z routerem") if polaczone else _("bez routera")))
-        if not stan["webui"]:
-            self.btn_wu_panel.setText(_("Zainstaluj Open WebUI"))
-        elif stan["webui_dziala"]:
-            self.btn_wu_panel.setText(_("Otwórz w przeglądarce"))
-        else:
-            self.btn_wu_panel.setText(_("Uruchom Open WebUI"))
-        self.btn_wu_panel.setEnabled(not self._w_toku("webui"))
-
-        uslugi = [(stan["zainstalowana"], stan["active"]), (stan["litellm"], stan["litellm_dziala"]),
-                  (stan["webui"], stan["webui_dziala"])]
+        uslugi = [(stan["zainstalowana"], stan["active"]), (stan["litellm"], stan["litellm_dziala"])]
         zainstalowane = [d for z, d in uslugi if z]
         dzialajace = sum(zainstalowane)
         self.sw_wszystkie.ustaw_cicho(bool(zainstalowane) and dzialajace == len(zainstalowane))
@@ -9240,47 +8845,13 @@ class MainWindow(QMainWindow):
         self._watki["litellm"] = self._uruchom_akcje(
             lambda: litellm_uruchom(self.serwery), _("Uruchomienie LiteLLM"), _po)
 
-    def przelacz_webui(self, wlacz):
-        if wlacz:
-            self.uruchom_webui()
-        else:
-            self.wpis_log(_("Zatrzymuję Open WebUI..."))
-            self._watki["webui"] = self._uruchom_akcje(webui_zatrzymaj, _("Zatrzymanie Open WebUI"))
-
-    def uruchom_webui(self, restart=False):
-        if self._w_toku("webui"):
-            return
-        self.wpis_log(_("Uruchamiam Open WebUI..."))
-
-        def _start():
-            if restart:
-                webui_zatrzymaj()
-            webui_uruchom()
-
-        def _po(sukces):
-            # WHY: przeglądarka otwiera się sama tylko na życzenie (przełącznik na
-            #      ekranie Open WebUI) - czasem chcesz tylko odpalić WebUI w tle.
-            if sukces and webui_ustawienie("otworz_po_starcie", False):
-                QDesktopServices.openUrl(QUrl(_webui_url()))
-
-        self._watki["webui"] = self._uruchom_akcje(_start, _("Uruchomienie Open WebUI"), _po)
 
     def otworz_czat(self):
         # WHAT: "Otwórz czat" w zasobniku - ekran "Czat" w programie.
-        # WHY:  decyzja użytkownika (2026-10-29): wbudowany czat, nie Open WebUI -
-        #       otwiera się od razu, bez startu WebUI i bez przeglądarki.
+        # WHY:  decyzja użytkownika (2026-10-29): wbudowany czat - otwiera się od razu,
+        #       bez przeglądarki.
         self.pokaz_okno("czat")
 
-    def otworz_webui(self):
-        # WHAT: jeden przycisk, trzy znaczenia - instaluj / uruchom / otwórz.
-        if not self._stan:
-            return
-        if not self._stan["webui"]:
-            self.zainstaluj_webui()
-        elif self._stan["webui_dziala"]:
-            QDesktopServices.openUrl(QUrl(_webui_url()))
-        else:
-            self.uruchom_webui()
 
     def _zadania_uslug(self, dzialanie):
         # WHAT: lista (opis, funkcja) dla zainstalowanych usług - do akcji "wszystkie naraz".
@@ -9292,9 +8863,6 @@ class MainWindow(QMainWindow):
         if stan.get("litellm"):
             zadania.append(("LiteLLM", {"start": lambda: litellm_uruchom(self.serwery), "stop": litellm_zatrzymaj,
                                         "restart": lambda: litellm_uruchom(self.serwery)}[dzialanie]))
-        if stan.get("webui"):
-            zadania.append(("Open WebUI", {"start": webui_uruchom, "stop": webui_zatrzymaj,
-                                           "restart": lambda: (webui_zatrzymaj(), webui_uruchom())}[dzialanie]))
         return zadania
 
     def _wszystkie(self, dzialanie, opis):
@@ -9359,51 +8927,6 @@ class MainWindow(QMainWindow):
         self.wpis_log(_("Instaluję LiteLLM - to może potrwać kilka minut..."))
         self._watki["litellm"] = self._uruchom_akcje(litellm_zainstaluj, _("Instalacja LiteLLM"), powiadom=True)
 
-    def zainstaluj_webui(self):
-        if self._w_toku("webui"):
-            return
-        odp = QMessageBox.question(
-            self, _("Zainstaluj Open WebUI"),
-            _("Zainstalować Open WebUI teraz?\n\n"
-              "Zainstaluje pakiet 'open-webui' przez pip, dla bieżącego użytkownika\n"
-              "(bez Dockera, bez uprawnień administratora - wymaga internetu)."),
-        )
-        if odp != QMessageBox.StandardButton.Yes:
-            return
-        self.wpis_log(_("Instaluję Open WebUI - to może potrwać kilka minut..."))
-
-        def _po(sukces):
-            if sukces:
-                self._zapytaj_o_opcjonalne_pakiety_webui()
-
-        self._watki["webui"] = self._uruchom_akcje(webui_zainstaluj, _("Instalacja Open WebUI"), _po, powiadom=True)
-
-    def _zapytaj_o_opcjonalne_pakiety_webui(self):
-        # WHY: Docker image WebUI ma ffmpeg/pandoc/zstd w środku, goły 'uv tool
-        #      install' - nie; to jedyny krok instalacji WebUI wymagający roota,
-        #      więc pytamy osobno i tylko za wyraźną zgodą.
-        if not shutil.which("apt-get"):
-            # WHY: poza Debianem/Ubuntu (np. AppImage na Fedorze) pakiety nazywają się
-            #      różnie i są w różnych repozytoriach (ffmpeg na Fedorze to RPM Fusion) -
-            #      zamiast zgadywać, mówimy, czego szukać w menedżerze pakietów systemu.
-            QMessageBox.information(
-                self, _("Opcjonalne pakiety WebUI"),
-                _("Do transkrypcji audio i importu dokumentów (PDF/Word) do RAG Open WebUI potrzebuje "
-                  "też programów: {pakiety}.\n\nZainstaluj je menedżerem pakietów swojego systemu. "
-                  "Bez nich WebUI działa normalnie, tylko bez tych dwóch funkcji.").format(
-                    pakiety=", ".join(PAKIETY_OPCJONALNE_WEBUI)))
-            return
-        odp = QMessageBox.question(
-            self, _("Opcjonalne pakiety WebUI"),
-            _("Zainstalować też opcjonalne pakiety systemowe (ffmpeg, pandoc, zstd)?\n\n"
-              "Potrzebne do transkrypcji audio i importu dokumentów (PDF/Word) do RAG.\n"
-              "Bez nich WebUI działa normalnie, tylko bez tych dwóch funkcji.\n"
-              "Wymaga uprawnień administratora."),
-        )
-        if odp != QMessageBox.StandardButton.Yes:
-            return
-        self.wpis_log(_("Instaluję opcjonalne pakiety WebUI (ffmpeg, pandoc, zstd)..."))
-        self._uruchom_akcje(webui_zainstaluj_opcjonalne, _("Instalacja opcjonalnych pakietów WebUI"), powiadom=True)
 
     # =========================================================================
     #  Ekran "Hosty Ollama" (makieta Hosts.dc.html)
@@ -9836,7 +9359,6 @@ class MainWindow(QMainWindow):
         btn_programy = self._przycisk(_("Połącz program"), "kopiuj")
         menu_programow = QMenu(btn_programy)
         menu_programow.addAction(_("Config dla Continue..."), self.generuj_config_continue)
-        menu_programow.addAction(_("Połączenie z Open WebUI..."), lambda: DialogPolaczenieWebUI(self).exec())
         btn_programy.setMenu(menu_programow)
         naglowek.addWidget(btn_programy, alignment=Qt.AlignmentFlag.AlignVCenter)
         naglowek.addWidget(self._przycisk(_("Dodaj alias"), "plus", "primary", self.dodaj_alias),
@@ -10101,7 +9623,7 @@ class MainWindow(QMainWindow):
             wszystkie = [i for i, h in enumerate(hosty) if h[2]]
             aliasy.append((_("modele"), _("{n} pod własnymi nazwami").format(n=liczba), wszystkie))
         self.schemat.ustaw(
-            [_("Open WebUI"), _("Continue.dev (VS Code)"), _("Własne skrypty")],
+            [_("Continue.dev (VS Code)"), _("Własne skrypty")],
             ("LiteLLM", f":{urlparse(LITELLM_URL).port or 4000}/v1"), aliasy, hosty)
 
     def _zaznacz_strategie(self):
@@ -10874,15 +10396,15 @@ class MainWindow(QMainWindow):
     def _strona_czat(self):
         # WHAT: prosty czat z modelem prosto z Ollamy - po lewej rozmowa, po prawej
         #       wybór modelu i statystyki ostatniej odpowiedzi (tokeny/s).
-        # WHY:  do szybkich pytań i sprawdzenia modelu bez instalowania Open WebUI;
-        #       świadomie bez zapisywania rozmów (pełny czat z historią to WebUI).
+        # WHY:  od 1.4.0 jedyny czat programu (Open WebUI usunięte) - rozmowy zapisują się
+        #       same, są załączniki, wyszukiwanie, katalog roboczy i serwery MCP.
         strona = QWidget()
         v = QVBoxLayout(strona)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(18)
         naglowek = QHBoxLayout()
         naglowek.addLayout(self._tytul_strony(
-            _("Czat"), _("Szybka rozmowa z modelem prosto z Ollamy - bez Open WebUI i bez przeglądarki.")), 1)
+            _("Czat"), _("Rozmowa z modelem prosto z Ollamy - z plikami, internetem i narzędziami.")), 1)
         # WHY: widoczny tylko, gdy czat w przeglądarce działa (Ustawienia) - otwiera bieżącą rozmowę
         self.btn_czat_www = self._przycisk(_("Otwórz w przeglądarce"), "otworz", slot=self.otworz_czat_www)
         self.btn_czat_www.setVisible(self.serwer_www.dziala)
@@ -12429,127 +11951,6 @@ class MainWindow(QMainWindow):
         _odmaluj_rodzica(*st.values())
         return opis_statystyk(d)
 
-    # =========================================================================
-    #  Ekran "Open WebUI" (makieta WebUI.dc.html)
-    # =========================================================================
-    def _strona_webui(self):
-        strona = QWidget()
-        v = QVBoxLayout(strona)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(18)
-        v.addLayout(self._tytul_strony(
-            "Open WebUI", _("Czat w przeglądarce, podłączony do routera. Instalowany w osobnym środowisku "
-                            "Pythona, bez Dockera.")))
-
-        karta = QFrame()
-        karta.setObjectName("card")
-        h = QHBoxLayout(karta)
-        h.setContentsMargins(24, 24, 24, 24)
-        h.setSpacing(28)
-        lewa = QVBoxLayout()
-        lewa.setSpacing(16)
-        lewa.addStretch(1)
-        stan = QHBoxLayout()
-        stan.setSpacing(10)
-        self.kropka_webui = QLabel()
-        self.kropka_webui.setObjectName("dotBig")
-        self.kropka_webui.setFixedSize(10, 10)
-        stan.addWidget(self.kropka_webui)
-        self.lbl_webui_stan = QLabel("—")
-        self.lbl_webui_stan.setObjectName("stateTitle")
-        stan.addWidget(self.lbl_webui_stan)
-        self.lbl_webui_adres = _etykieta("", "mono", muted="true")
-        stan.addWidget(self.lbl_webui_adres)
-        stan.addStretch(1)
-        lewa.addLayout(stan)
-        self.btn_webui_duzy = QPushButton(_("Otwórz Open WebUI"))
-        self.btn_webui_duzy.setObjectName("launch")
-        self.btn_webui_duzy.setIcon(ikona("otworz", PALETA.naAkcencie, rozmiar=20, grubosc=2.2))
-        self.btn_webui_duzy.setIconSize(QSize(20, 20))
-        self.btn_webui_duzy.setMaximumWidth(380)
-        self.btn_webui_duzy.clicked.connect(self.otworz_webui)
-        lewa.addWidget(self.btn_webui_duzy)
-        przyciski = QHBoxLayout()
-        przyciski.setSpacing(8)
-        self.btn_webui_restart = self._przycisk(_("Uruchom ponownie"), slot=lambda: self.uruchom_webui(restart=True))
-        przyciski.addWidget(self.btn_webui_restart)
-        self.btn_webui_stop = self._przycisk(_("Zatrzymaj"), rola="danger", slot=lambda: self.przelacz_webui(False))
-        przyciski.addWidget(self.btn_webui_stop)
-        przyciski.addWidget(self._przycisk(_("Kopiuj adres"),
-                                           slot=lambda: QApplication.clipboard().setText(_webui_url())))
-        przyciski.addStretch(1)
-        lewa.addLayout(przyciski)
-        lewa.addStretch(1)
-        h.addLayout(lewa, 1)
-        h.addWidget(_miniatura_czatu(420, 250, duza=True))
-        v.addWidget(karta)
-
-        dol = QGridLayout()
-        dol.setSpacing(18)
-        v.addLayout(dol, 1)
-
-        # --- Ustawienia ---
-        karta, uk = self._karta()
-        uk.setSpacing(0)
-        tytul = _etykieta(_("Ustawienia"), "h2")
-        tytul.setContentsMargins(0, 0, 0, 8)
-        uk.addWidget(tytul)
-        self.sw_webui_przegladarka = self._wiersz_przelacznika(
-            uk, _("Otwieraj przeglądarkę po starcie"), _("przydatne, gdy komputer służy tylko do czatu"),
-            lambda w: (webui_zapisz_ustawienie("otworz_po_starcie", w),
-                       self.wpis_log(_("Zapisano ustawienie Open WebUI."))))
-        self.sw_webui_przegladarka.setChecked(webui_ustawienie("otworz_po_starcie", False))
-        self.sw_webui_logowanie = self._wiersz_przelacznika(
-            uk, _("Wymagaj logowania"), _("włącz, jeśli z czatu korzysta kilka osób w sieci"),
-            self.przelacz_webui_logowanie)
-        self.sw_webui_logowanie.setChecked(webui_ustawienie("logowanie", True))
-        wiersz = QFrame()
-        wiersz.setObjectName("settingRow")
-        hw = QHBoxLayout(wiersz)
-        hw.setContentsMargins(0, 10, 0, 10)
-        hw.addWidget(QLabel(_("Port")), 1)
-        self.pole_webui_port = QLineEdit(str(_webui_port()))
-        self.pole_webui_port.setObjectName("monoField")
-        self.pole_webui_port.setFixedWidth(90)
-        self.pole_webui_port.editingFinished.connect(self.zmien_port_webui)
-        hw.addWidget(self.pole_webui_port)
-        uk.addWidget(wiersz)
-        uk.addStretch(1)
-        dol.addWidget(karta, 0, 0)
-
-        # --- Instalacja ---
-        karta, uk = self._karta()
-        uk.addWidget(_etykieta(_("Instalacja"), "h2"))
-        siatka = QGridLayout()
-        siatka.setHorizontalSpacing(16)
-        siatka.setVerticalSpacing(10)
-        siatka.setColumnMinimumWidth(0, 130)
-        self._pola_instalacji_webui = {}
-        for i, (klucz, podpis) in enumerate((("srodowisko", _("Środowisko")),
-                                             ("dane", _("Dane czatów")), ("usluga", _("Usługa")),
-                                             ("polaczenie", _("Połączenie")))):
-            siatka.addWidget(_etykieta(podpis, "muted"), i, 0)
-            pole = _etykieta("—", "mono")
-            pole.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            pole.setWordWrap(True)
-            siatka.addWidget(pole, i, 1)
-            self._pola_instalacji_webui[klucz] = pole
-        siatka.setColumnStretch(1, 1)
-        uk.addLayout(siatka)
-        uk.addStretch(1)
-        przyciski = QHBoxLayout()
-        przyciski.setSpacing(8)
-        self.btn_kopia_webui = self._przycisk(_("Kopia zapasowa danych"), slot=self.kopia_zapasowa_webui)
-        przyciski.addWidget(self.btn_kopia_webui)
-        self.btn_webui_router = self._przycisk(_("Połącz z routerem..."), slot=lambda: DialogPolaczenieWebUI(self).exec())
-        przyciski.addWidget(self.btn_webui_router)
-        przyciski.addStretch(1)
-        uk.addLayout(przyciski)
-        dol.addWidget(karta, 0, 1)
-        dol.setColumnStretch(0, 1)
-        dol.setColumnStretch(1, 1)
-        self._pokaz_info_webui()
-        return strona
 
     def _wiersz_przelacznika(self, uk, tytul, opis, slot):
         # WHAT: wiersz ustawienia z makiety - tytuł i opis po lewej, przełącznik po prawej.
@@ -12571,118 +11972,89 @@ class MainWindow(QMainWindow):
         uk.addWidget(wiersz)
         return przelacznik
 
-    def _odswiez_webui(self, stan):
-        zainstalowane, dziala = stan["webui"], stan["webui_dziala"]
-        w_toku = self._w_toku("webui")
-        self.kropka_webui.setProperty("state", "ok" if dziala else "off")
-        _odswiez_styl(self.kropka_webui)
-        self.lbl_webui_stan.setText(_("Działa") if dziala else (_("Zatrzymane") if zainstalowane
-                                                                 else _("Nie zainstalowane")))
-        self.lbl_webui_adres.setText(_webui_url())
-        if not zainstalowane:
-            self.btn_webui_duzy.setText(_("Zainstaluj Open WebUI"))
-        elif dziala:
-            self.btn_webui_duzy.setText(_("Otwórz Open WebUI"))
-        else:
-            self.btn_webui_duzy.setText(_("Uruchom Open WebUI"))
-        self.btn_webui_duzy.setEnabled(not w_toku)
-        self.btn_webui_restart.setEnabled(zainstalowane and not w_toku)
-        self.btn_webui_stop.setEnabled(dziala and not w_toku)
-        self.btn_kopia_webui.setEnabled(zainstalowane)
 
-    def odswiez_info_webui(self):
-        # WHAT: katalog danych, konta i połączenie z routerem - raz przy wejściu na ekran.
-        # WHY:  'uv tool list' i odczyt bazy to wolniejsze operacje - nie co 10 s.
-        def _zbierz():
-            katalog = webui_katalog_danych()
-            return {"dane": str(katalog) if katalog else None,
-                    "konta": webui_liczba_kont(), "router": webui_podlaczone_do_routera()}
-
-        worker = FunkcjaWorker(_zbierz)
-
-        def _po(sukces, wynik):
-            if sukces:
-                self._webui_info = wynik
-                self._pokaz_info_webui()
-                if self._stan:
-                    self._odswiez_panel_uslug(self._stan)
-
-        self._uruchom_watek("info_webui", worker, worker.zakonczono, _po)
-
-    def _pokaz_info_webui(self):
-        info = self._webui_info
-        dom = str(Path.home())
-        krotko = lambda sciezka: sciezka.replace(dom, "~", 1) if sciezka else "—"
-        self._pola_instalacji_webui["srodowisko"].setText("~/.local/share/uv/tools/open-webui")
-        self._pola_instalacji_webui["dane"].setText(krotko(info.get("dane")))
-        self._pola_instalacji_webui["usluga"].setText(_("open-webui.service (użytkownik)"))
-        polaczenie = self._pola_instalacji_webui["polaczenie"]
-        if info.get("router"):
-            polaczenie.setText(f"{LITELLM_URL}/v1")
-            polaczenie.setProperty("state", "ok")
-        else:
-            polaczenie.setText(_("nie połączone z routerem"))
-            polaczenie.setProperty("state", "warn")
-        _odswiez_styl(polaczenie)
-        self.btn_webui_router.setVisible(not info.get("router"))
-        # WHY: wyłączenie logowania działa tylko przy pustej bazie kont - przy
-        #      istniejących kontach Open WebUI odmówiłby logowania (patrz webui_liczba_kont).
-        konta = info.get("konta")
-        mozna_wylaczyc = konta == 0 or not webui_ustawienie("logowanie", True)
-        self.sw_webui_logowanie.setEnabled(mozna_wylaczyc)
-        self.sw_webui_logowanie.setToolTip("" if mozna_wylaczyc else _(
-            "W Open WebUI są już konta ({n}). Logowania nie da się wyłączyć, bo Open WebUI "
-            "przestałby wpuszczać do istniejących kont.").format(n=konta if konta is not None else "?"))
-
-    def przelacz_webui_autostart(self, wlacz):
-        # WHY: usługa --user (bez roota), ale w tle - zapis pliku .service + systemctl to blokujące I/O.
-        opis = _("Włączenie autostartu WebUI") if wlacz else _("Wyłączenie autostartu WebUI")
-        self.wpis_log(opis + "...")
-        self._uruchom_akcje(lambda: webui_autostart(wlacz), opis)
-
-    def _proponuj_restart_webui(self):
-        # WHY: port i logowanie są w pliku usługi - działają po ponownym uruchomieniu.
-        if self._stan and self._stan["webui_dziala"]:
-            odp = QMessageBox.question(self, "Open WebUI", _(
-                "Zmiana zadziała po ponownym uruchomieniu Open WebUI. Uruchomić ponownie teraz?"))
-            if odp == QMessageBox.StandardButton.Yes:
-                self.uruchom_webui(restart=True)
-
-    def przelacz_webui_logowanie(self, wlacz):
-        webui_zapisz_ustawienie("logowanie", wlacz)
-        self.wpis_log(_("Logowanie w Open WebUI: {stan}.").format(stan=_("włączone") if wlacz else _("wyłączone")))
-        self._pokaz_info_webui()
-        self._proponuj_restart_webui()
-
-    def zmien_port_webui(self):
-        tekst = self.pole_webui_port.text().strip()
-        if tekst == str(_webui_port()):
+    # --- Open WebUI ze starszych wersji: odinstalowanie (od 1.4.0) ------------
+    def odinstaluj_webui(self):
+        # WHAT: "Odinstaluj..." w Ustawieniach - zatrzymuje i usuwa Open WebUI.
+        # WHY:  dane WebUI (konta, rozmowy, pliki) leżą w katalogu programu w uv, więc
+        #       znikają razem z nim - dlatego najpierw propozycja kopii zapasowej, a bez
+        #       kopii drugie potwierdzenie (decyzja użytkownika: nic nie kasujemy po cichu).
+        odp = QMessageBox.question(
+            self, _("Odinstalować Open WebUI?"),
+            _("Program zatrzyma Open WebUI, usunie jego usługę i sam program.\n\n"
+              "Od wersji 1.4.0 {nazwa} nie korzysta już z Open WebUI - czat jest wbudowany "
+              "(także w przeglądarce, Ustawienia → Czat w przeglądarce).").format(nazwa=NAZWA_PROGRAMU))
+        if odp != QMessageBox.StandardButton.Yes:
             return
-        # WHY: porty poniżej 1024 wymagają roota, a WebUI działa jako zwykły użytkownik
-        if not tekst.isdigit() or not 1024 <= int(tekst) <= 65535:
-            QMessageBox.warning(self, _("Błędny port"), _("Podaj numer portu od 1024 do 65535."))
-            self.pole_webui_port.setText(str(_webui_port()))
-            return
-        # WHY: webui_zatrzymaj zatrzymuje usługę systemd niezależnie od portu, więc
-        #      restart po zmianie (webui_zatrzymaj + webui_uruchom) przenosi WebUI na nowy port.
-        stary = _webui_port()
-        _ustawienia().setValue("webui/port", int(tekst))
-        self.wpis_log(_("Port Open WebUI: {stary} → {nowy}.").format(stary=stary, nowy=tekst))
-        self._proponuj_restart_webui()
+        plik_kopii = None
+        if webui_katalog_danych():
+            pytanie = QMessageBox(self)
+            pytanie.setIcon(QMessageBox.Icon.Question)
+            pytanie.setWindowTitle(_("Dane Open WebUI"))
+            pytanie.setText(_("Razem z programem znikną dane Open WebUI: konta, rozmowy i wgrane pliki.\n\n"
+                              "Zrobić najpierw kopię zapasową (plik .zip)?"))
+            btn_kopia = pytanie.addButton(_("Zrób kopię i odinstaluj"), QMessageBox.ButtonRole.AcceptRole)
+            btn_bez = pytanie.addButton(_("Usuń bez kopii"), QMessageBox.ButtonRole.DestructiveRole)
+            pytanie.addButton(_("Anuluj"), QMessageBox.ButtonRole.RejectRole)
+            pytanie.setDefaultButton(btn_kopia)
+            pytanie.exec()
+            if pytanie.clickedButton() is btn_kopia:
+                domyslny = str(Path.home() / f"open-webui-kopia-{time.strftime('%Y-%m-%d')}.zip")
+                plik_kopii, _filtr = QFileDialog.getSaveFileName(
+                    self, _("Kopia zapasowa danych Open WebUI"), domyslny, _("Archiwum ZIP (*.zip)"))
+                if not plik_kopii:
+                    return
+                if not plik_kopii.endswith(".zip"):
+                    plik_kopii += ".zip"
+            elif pytanie.clickedButton() is btn_bez:
+                odp = QMessageBox.warning(
+                    self, _("Usunąć bez kopii?"),
+                    _("Dane Open WebUI zostaną usunięte na zawsze. Na pewno?"),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No)
+                if odp != QMessageBox.StandardButton.Yes:
+                    return
+            else:
+                return
 
-    def kopia_zapasowa_webui(self):
-        domyslny = str(Path.home() / f"open-webui-kopia-{time.strftime('%Y-%m-%d')}.zip")
-        plik, _filtr = QFileDialog.getSaveFileName(self, _("Kopia zapasowa danych Open WebUI"), domyslny,
-                                                   _("Archiwum ZIP (*.zip)"))
-        if not plik:
-            return
-        if not plik.endswith(".zip"):
-            plik += ".zip"
-        self.wpis_log(_("Tworzę kopię zapasową danych Open WebUI..."))
-        self._uruchom_akcje(lambda: webui_kopia_zapasowa(plik),
-                            _("Kopia zapasowa Open WebUI: {plik}").format(plik=plik), powiadom=True)
+        def _zadanie():
+            # WHY: kopia w tym samym wątku PRZED usuwaniem - nieudana kopia przerywa całość
+            if plik_kopii:
+                webui_kopia_zapasowa(plik_kopii)
+            webui_odinstaluj()
 
-    # --- Aktualizacje (Ollama / WebUI / LiteLLM) -----------------------------
+        opis = _("Odinstalowanie Open WebUI")
+        if plik_kopii:
+            opis += " " + _("(kopia danych: {plik})").format(plik=plik_kopii)
+        self.wpis_log(_("Odinstalowuję Open WebUI..."))
+        self._watki["webui"] = self._uruchom_akcje(_zadanie, opis, powiadom=True)
+        self.btn_odinstaluj_webui.setEnabled(False)
+
+    def informuj_o_webui(self):
+        # WHAT: jednorazowa informacja po aktualizacji do 1.4.0 - tylko dla tych, którzy
+        #       mają Open WebUI zainstalowane przez program.
+        # WHY:  WebUI zostaje na dysku (i może startować sam po zalogowaniu), a program
+        #       przestał go pokazywać - bez tej informacji użytkownik nie wiedziałby, gdzie
+        #       go usunąć. Flaga QSettings webui/poinformowano - pytamy raz.
+        ustawienia = _ustawienia()
+        if ustawienia.value("webui/poinformowano", False, type=bool) or not webui_zainstalowane():
+            return
+        ustawienia.setValue("webui/poinformowano", True)
+        okno = QMessageBox(self)
+        okno.setIcon(QMessageBox.Icon.Information)
+        okno.setWindowTitle(_("Open WebUI"))
+        okno.setText(_("Od wersji 1.4.0 {nazwa} nie obsługuje już Open WebUI - wbudowany czat ma wszystko, "
+                       "czego potrzeba (także w przeglądarce i na telefonie).\n\n"
+                       "Open WebUI został na dysku razem z Twoimi danymi. Możesz go odinstalować w "
+                       "Ustawieniach (Wersje i aktualizacje → Open WebUI) - program zaproponuje "
+                       "wcześniej kopię zapasową.").format(nazwa=NAZWA_PROGRAMU))
+        btn_ustawienia = okno.addButton(_("Przejdź do Ustawień"), QMessageBox.ButtonRole.AcceptRole)
+        okno.addButton(_("Później"), QMessageBox.ButtonRole.RejectRole)
+        okno.exec()
+        if okno.clickedButton() is btn_ustawienia:
+            self._przejdz("ustawienia")
+
+    # --- Aktualizacje (Ollama / LiteLLM / SearXNG) ----------------------------
     def _sprawdz_aktualizacje(self, rodzaj, nazwa, lokalna, najnowsza, przycisk, aktualizuj, opis_aktualizacji):
         # WHAT: wspólne sprawdzanie: wersja lokalna vs najnowsza, potem pytanie o aktualizację.
         # WHY:  NA ŻĄDANIE (przycisk), nie co 10 s - pytanie GitHub/PyPI przy każdym
@@ -12724,12 +12096,6 @@ class MainWindow(QMainWindow):
             _("Pobierze i uruchomi oficjalny skrypt instalacyjny z ollama.com\n"
               "(wymaga uprawnień administratora i połączenia z internetem)."))
 
-    def sprawdz_aktualizacje_webui(self):
-        self._sprawdz_aktualizacje(
-            "aktualizacja_webui", "Open WebUI", webui_wersja_lokalna, webui_wersja_najnowsza,
-            self.btn_sprawdz_aktualizacje_webui, webui_aktualizuj,
-            _("Uruchomi 'uv tool upgrade' dla bieżącego użytkownika\n"
-              "(bez uprawnień administratora - wymaga internetu)."))
 
     def sprawdz_aktualizacje_litellm(self):
         # WHY: BEZ samoczynnego restartu po aktualizacji - użytkownik uruchamia ponownie sam.
@@ -12761,7 +12127,7 @@ class MainWindow(QMainWindow):
         self._chipy_dziennika = {}
         grupa = QButtonGroup(strona)
         for klucz, nazwa in (("all", _("Wszystkie")), ("Ollama", "Ollama"), ("LiteLLM", "LiteLLM"),
-                             ("Open WebUI", "Open WebUI"), ("SearXNG", "SearXNG"), ("Program", _("Program"))):
+                             ("SearXNG", "SearXNG"), ("Program", _("Program"))):
             chip = self._chip(nazwa, lambda _c=False, k=klucz: self._filtruj_dziennik(k))
             grupa.addButton(chip)
             filtry.addWidget(chip)
@@ -12928,11 +12294,6 @@ class MainWindow(QMainWindow):
         self.sw_litellm_autostart = self._wiersz_przelacznika(
             uk, _("Router LiteLLM startuje po zalogowaniu"), _("usługa użytkownika, bez hasła"),
             self.przelacz_litellm_autostart)
-        # WHY: autostart i aktualizacje wszystkich trzech usług w jednym miejscu
-        #      (prośba użytkownika) - ekran Open WebUI zostaje od codziennego użycia.
-        self.sw_webui_autostart = self._wiersz_przelacznika(
-            uk, _("Open WebUI startuje po zalogowaniu"), _("usługa użytkownika, bez hasła"),
-            self.przelacz_webui_autostart)
         self.sw_zasobnik = self._wiersz_przelacznika(
             uk, _("Ikona w zasobniku systemowym"),
             _("krzyżyk chowa okno do zasobnika, program zamykasz przez \"Zakończ\" w menu ikony"),
@@ -12963,7 +12324,6 @@ class MainWindow(QMainWindow):
         self._lbl_wersji = {}
         for rodzaj, nazwa, slot in (("aktualizacja_ollamy", "Ollama", self.sprawdz_aktualizacje_ollamy),
                                     ("aktualizacja_litellm", "LiteLLM", self.sprawdz_aktualizacje_litellm),
-                                    ("aktualizacja_webui", "Open WebUI", self.sprawdz_aktualizacje_webui),
                                     ("aktualizacja_searxng", "SearXNG", self.sprawdz_aktualizacje_searxng)):
             wiersz = QFrame()
             wiersz.setObjectName("settingRow")
@@ -12979,11 +12339,22 @@ class MainWindow(QMainWindow):
                 self.btn_aktualizacje_ollamy = btn
             elif rodzaj == "aktualizacja_litellm":
                 self.btn_aktualizacje_litellm = btn
-            elif rodzaj == "aktualizacja_searxng":
-                self.btn_aktualizacje_searxng = btn
             else:
-                self.btn_sprawdz_aktualizacje_webui = btn
+                self.btn_aktualizacje_searxng = btn
             uk.addWidget(wiersz)
+        # WHAT: Open WebUI ze starszych wersji programu - tylko przycisk do odinstalowania.
+        # WHY:  od 1.4.0 program go nie instaluje ani nie uruchamia; kto go ma, musi móc
+        #       usunąć go bez terminala (wiersz widać tylko wtedy, gdy WebUI jest na dysku).
+        wiersz = QFrame()
+        wiersz.setObjectName("settingRow")
+        h = QHBoxLayout(wiersz)
+        h.setContentsMargins(0, 10, 0, 10)
+        h.addWidget(QLabel("Open WebUI"))
+        h.addWidget(_etykieta(_("nie jest już częścią programu"), "muted"), 1)
+        self.btn_odinstaluj_webui = self._przycisk(_("Odinstaluj..."), rola="danger",
+                                                   slot=self.odinstaluj_webui)
+        h.addWidget(self.btn_odinstaluj_webui)
+        uk.addWidget(wiersz)
         uwaga = _etykieta(_("Niektóre nowe modele wymagają nowszej Ollamy - warto sprawdzać co jakiś czas."),
                           "muted")
         uwaga.setWordWrap(True)
@@ -13194,10 +12565,9 @@ class MainWindow(QMainWindow):
         return przewijanie
 
     def odswiez_wersje(self):
-        # WHAT: zainstalowane wersje Ollamy, LiteLLM i Open WebUI - bez sprawdzania internetu.
+        # WHAT: zainstalowane wersje Ollamy, LiteLLM i SearXNG - bez sprawdzania internetu.
         worker = FunkcjaWorker(lambda: {"aktualizacja_ollamy": ollama_wersja_lokalna(),
                                         "aktualizacja_litellm": litellm_wersja_lokalna(),
-                                        "aktualizacja_webui": webui_wersja_lokalna(),
                                         "aktualizacja_searxng": searxng_wersja_lokalna()})
 
         def _po(sukces, wynik):
@@ -13221,9 +12591,7 @@ class MainWindow(QMainWindow):
         self.sw_litellm_autostart.ustaw_cicho(stan["litellm_autostart"])
         self.btn_aktualizacje_ollamy.setEnabled(stan["zainstalowana"] and not self._w_toku("aktualizacja_ollamy"))
         self.btn_aktualizacje_litellm.setEnabled(stan["litellm"] and not self._w_toku("aktualizacja_litellm"))
-        self.sw_webui_autostart.setEnabled(stan["webui"])
-        self.sw_webui_autostart.ustaw_cicho(stan["webui_autostart"])
-        self.btn_sprawdz_aktualizacje_webui.setEnabled(stan["webui"] and not self._w_toku("aktualizacja_webui"))
+        self.btn_odinstaluj_webui.setEnabled(not self._w_toku("webui"))
         self.btn_aktualizacje_searxng.setEnabled(stan["searxng"] and not self._w_toku("aktualizacja_searxng"))
         self._odswiez_wyszukiwanie(stan)
         # WHAT: wiersze autostartu i wersji usługi, której nie ma, znikają (jak jej pozycja
@@ -13232,8 +12600,7 @@ class MainWindow(QMainWindow):
                                       (self.btn_aktualizacje_ollamy, stan["zainstalowana"]),
                                       (self.sw_litellm_autostart, stan["litellm"]),
                                       (self.btn_aktualizacje_litellm, stan["litellm"]),
-                                      (self.sw_webui_autostart, stan["webui"]),
-                                      (self.btn_sprawdz_aktualizacje_webui, stan["webui"]),
+                                      (self.btn_odinstaluj_webui, stan["webui"]),
                                       (self.btn_aktualizacje_searxng, stan["searxng"])):
             widget.parentWidget().setVisible(zainstalowana)  # WHY: rodzic = cały wiersz (settingRow)
         self.lbl_uwaga_wersji.setVisible(stan["zainstalowana"])
@@ -14039,8 +13406,7 @@ class MainWindow(QMainWindow):
         stan = self._stan
         if stan:
             dzialajace = sum(1 for z, d in ((stan["zainstalowana"], stan["active"]),
-                                            (stan["litellm"], stan["litellm_dziala"]),
-                                            (stan["webui"], stan["webui_dziala"])) if z and d)
+                                            (stan["litellm"], stan["litellm_dziala"])) if z and d)
             self.zasobnik.setToolTip(f"{NAZWA_PROGRAMU} - " + _("działa: {n}").format(n=dzialajace))
         if self._zasobnik_otwarty():
             self.okno_zasobnika.odswiez()
@@ -14285,6 +13651,7 @@ def main():
     if not (w_zasobniku and okno.zasobnik is not None and okno.zasobnik.isVisible()):
         okno.show()
         QTimer.singleShot(500, okno.zapytaj_o_wpis_menu)
+        QTimer.singleShot(800, okno.informuj_o_webui)
     sys.exit(app.exec())
 
 

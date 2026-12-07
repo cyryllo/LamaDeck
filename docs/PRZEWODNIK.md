@@ -23,8 +23,8 @@ repozytorium). Jeśli masz LamaDeck z dawnego repozytorium (cyryllo.github.io), 
 `chmod +x LamaDeck-*-x86_64.AppImage` i uruchom. Przy pierwszym starcie zapyta, czy dodać go do menu
 aplikacji.
 
-LamaDeck znajdziesz w menu w sekcji **Narzędzia**. Całą resztę — Ollamę, router, Open WebUI,
-SearXNG — instalujesz już z poziomu programu, każdą jednym przyciskiem.
+LamaDeck znajdziesz w menu w sekcji **Narzędzia**. Całą resztę — Ollamę, router, SearXNG —
+instalujesz już z poziomu programu, każdą jednym przyciskiem.
 
 > Do niczego, co opisuje ta instrukcja, nie potrzebujesz terminala. Gdy coś wymaga uprawnień
 > administratora (instalacja Ollamy, zmiana jej ustawień), pojawia się zwykłe okienko hasła KDE.
@@ -38,17 +38,15 @@ Pierwszy ekran pokazuje cały stos na tym komputerze:
 - **Ollama** — przełącznik uruchamia i zatrzymuje usługę Ollama. Karta pokazuje hosty online,
   modele wczytane do pamięci i obciążenie karty graficznej.
 - **Router LiteLLM** — jeden adres dla wszystkich programów (patrz [Router LiteLLM](#router-litellm)).
-- **Open WebUI** — duży przycisk znaczy *Zainstaluj*, *Uruchom* albo *Otwórz w przeglądarce*,
-  zależnie od stanu.
-- **Zasoby komputera** — CPU, VRAM i RAM, ruch sieciowy i obciążenie procesora, odświeżane co dwie
-  sekundy.
+- **Zasoby komputera** (szeroka karta poniżej) — CPU, VRAM i RAM, ruch sieciowy i obciążenie
+  procesora, odświeżane co dwie sekundy.
 
 **Instalacja usług:** karta czegoś, czego jeszcze nie ma, pokazuje przycisk **Zainstaluj** zamiast
-przełącznika. Ollama instaluje się oficjalnym skryptem (pyta o hasło); router i Open WebUI
-instalują się tylko dla Twojego konta, bez hasła i bez Dockera. Instalacja idzie w tle, a gdy się
+przełącznika. Ollama instaluje się oficjalnym skryptem (pyta o hasło); router instaluje się tylko
+dla Twojego konta, bez hasła i bez Dockera. Instalacja idzie w tle, a gdy się
 skończy, dostajesz powiadomienie na pulpicie.
 
-Na górze **Wszystkie usługi** uruchamia albo zatrzymuje wszystko we właściwej kolejności,
+Na górze **Wszystkie usługi** uruchamia albo zatrzymuje Ollamę i router we właściwej kolejności,
 **Uruchom ponownie** uruchamia je od nowa, a **Zatrzymaj wszystko** zatrzymuje.
 
 ## Hosty Ollama
@@ -102,8 +100,8 @@ sam model na inny komputer) i przycisk usuwania.
 
 ![Czat z wyszukiwaniem w internecie](img/pl/czat.png)
 
-Prosty czat z dowolnym modelem na dowolnym hoście, prosto z Ollamy — działa bez Open WebUI i bez
-routera.
+Czat z dowolnym modelem na dowolnym hoście, prosto z Ollamy — z plikami, internetem i narzędziami.
+Router nie jest do niego potrzebny.
 
 **Podstawy:**
 
@@ -326,30 +324,17 @@ którym są modele ze wszystkich Twoich hostów.
   aliasu, więc model za nim zmienisz bez zmieniania czegokolwiek w nich.
 - **Gdy model jest na kilku hostach** — na zmianę, najmniej zajęty albo najszybszy.
 - **Wszystkie modele** — które modele router udostępnia pod własnymi nazwami.
-- **Połącz program** — gotowe ustawienia dla **Continue.dev** (`config.yaml` do skopiowania)
-  i instrukcja krok po kroku dla **Open WebUI**.
+- **Połącz program** → **Config dla Continue...** — gotowe ustawienia dla **Continue.dev**
+  (`config.yaml` do skopiowania, aliasy na początku). Z tego samego adresu mogą korzystać Twoje
+  własne skrypty.
 - **Klucz API** — domyślnie wyłączony (modeli może używać każdy w Twojej sieci); włączony trafia
   od razu do ustawień Continue.
-
-## Open WebUI
-
-![Open WebUI](img/pl/webui.png)
-
-Pełny czat w przeglądarce (konta użytkowników, bazy wiedzy, głos) — instalowany bez Dockera.
-
-- Duży przycisk **instaluje**, **uruchamia** albo **otwiera** Open WebUI w przeglądarce. Pod nim
-  **Uruchom ponownie**, **Zatrzymaj** i **Kopiuj adres**.
-- **Ustawienia:** otwieranie przeglądarki po starcie, **Wymagaj logowania** (da się wyłączyć tylko,
-  dopóki nie ma żadnych kont) i port.
-- **Kopia zapasowa danych** zapisuje wszystkie czaty i konta do pliku ZIP.
-- **Połącz z routerem...** pokazuje, jak dodać router w Open WebUI, żeby widział modele ze
-  wszystkich Twoich hostów.
 
 ## Dziennik
 
 ![Dziennik](img/pl/dziennik.png)
 
-Komunikaty Ollamy, LiteLLM, Open WebUI, SearXNG i samego LamaDeck w jednym miejscu. Przyciski na
+Komunikaty Ollamy, LiteLLM, SearXNG i samego LamaDeck w jednym miejscu. Przyciski na
 górze filtrują po usłudze. Błędy mają **proste wyjaśnienie**, co znaczą, a gdy to pasuje — link do
 hosta. **Zapisz do pliku** zachowuje dziennik, **Wyczyść widok** tylko go chowa.
 
@@ -362,11 +347,11 @@ zalogowaniu).
 ![Ustawienia](img/pl/ustawienia.png)
 
 - **Język interfejsu** — siedem języków, zmiana od razu.
-- **Autostart** — Ollama razem z systemem, router i Open WebUI po zalogowaniu.
+- **Autostart** — Ollama razem z systemem, router po zalogowaniu.
 - **Ikona w zasobniku systemowym** i **Uruchamiaj program po zalogowaniu** — patrz
   [Zasobnik systemowy](#zasobnik-systemowy).
-- **Wersje i aktualizacje** — **Sprawdź aktualizacje** dla Ollamy, LiteLLM, Open WebUI i SearXNG.
-  Nic nie aktualizuje się samo.
+- **Wersje i aktualizacje** — **Sprawdź aktualizacje** dla Ollamy, LiteLLM i SearXNG. Nic nie
+  aktualizuje się samo.
 - **Czat** — model do wyszukiwania w dużych plikach, domyślne uprawnienie zapisu w katalogu
   roboczym (patrz [Katalog roboczy](#katalog-roboczy)) i źródło wyszukiwania w internecie (patrz
   [Czat](#czat)):
@@ -381,6 +366,27 @@ zalogowaniu).
   **Zastosuj zalecane wartości** wypełnia formularz punktem startowym (kontekst 16k tokenów,
   30 minut w pamięci, dwa modele naraz, Vulkan dla grafiki AMD) — tylko wypełnia, więc najpierw go
   przejrzyj. **Zapisz** zapisuje wszystko naraz i raz uruchamia Ollamę ponownie (pyta o hasło).
+
+### Open WebUI ze starszej wersji
+
+Starsze wersje LamaDeck potrafiły zainstalować Open WebUI. Od 1.4.0 nie jest on już częścią
+programu — jego rolę przejęły wbudowany [Czat](#czat) i [czat w przeglądarce](#czat-w-przeglądarce).
+Jeśli Open WebUI wciąż jest na Twoim komputerze, LamaDeck przy pierwszym starcie pokaże jedno okno
+z informacją (**Przejdź do Ustawień** albo **Później**), a w karcie **Wersje i aktualizacje** pojawi
+się wiersz *Open WebUI · nie jest już częścią programu* z przyciskiem **Odinstaluj...**. Wiersz widać
+tylko, dopóki Open WebUI jest zainstalowany.
+
+**Odinstaluj...** najpierw prosi o potwierdzenie. Open WebUI trzyma swoje dane (konta, rozmowy,
+wgrane pliki) we własnym katalogu programu, więc znikają razem z nim. Dlatego, gdy jakieś dane są,
+okno **Dane Open WebUI** pyta, co z nimi zrobić:
+
+- **Zrób kopię i odinstaluj** — wybierasz, gdzie zapisać plik `.zip` z danymi, potem program się
+  odinstalowuje,
+- **Usuń bez kopii** — pyta jeszcze raz, potem usuwa wszystko,
+- **Anuluj** — nic się nie zmienia.
+
+Potem LamaDeck zatrzymuje Open WebUI, usuwa jego usługę użytkownika (`open-webui.service`)
+i odinstalowuje program (`uv tool uninstall open-webui`). Nic nie znika bez Twojej odpowiedzi.
 
 ## Zasobnik systemowy
 
@@ -405,7 +411,6 @@ Włącz *Ustawienia → Ikona w zasobniku systemowym*. Wtedy:
 | Rozmowy z czatu (wspólne dla okna i przeglądarki) | `~/.local/share/LamaDeck/czaty/` |
 | SearXNG | `~/.local/share/LamaDeck/searxng/`, ustawienia w `~/.config/LamaDeck/searxng/` |
 | Ustawienia routera | `~/.config/LamaDeck/litellm_config.yaml` |
-| Open WebUI | `~/.local/share/uv/tools/open-webui/` |
 
 Usunięcie ani aktualizacja LamaDeck ich nie ruszają. Nic nie wychodzi z Twojego komputera poza
 wyszukiwaniem w internecie, które włączasz sam.

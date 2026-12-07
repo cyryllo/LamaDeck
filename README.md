@@ -3,7 +3,7 @@
 A control panel for your local AI stack — a desktop app (PyQt6) for KDE. It started as a
 simple [Ollama](https://ollama.com) service manager and grew into one place for the whole
 stack: multi-host model management, a model aggregator (LiteLLM) that exposes one
-OpenAI-compatible endpoint for tools like Continue/VS Code, a browser chat UI (Open WebUI) and
+OpenAI-compatible endpoint for tools like Continue/VS Code, and
 a built-in chat that can search the web, cite its sources and work with your files — also in your
 web browser, on your phone too. No terminal, no Docker, no cloud —
 everything runs on your LAN.
@@ -17,9 +17,10 @@ everything runs on your LAN.
 **New here? The [user guide](docs/GUIDE.md) shows every screen with screenshots — what each feature
 does and how to turn it on** (also on the [project page](https://cyryllo.github.io/LamaDeck/guide/)).
 
-> **Status: 1.3 — stable.** Daily driver on my own setup. New in 1.3: MCP servers in the chat —
-> the model uses tools of other programs (e.g. ArchFlow draws diagrams), over http or https —
-> see the [Roadmap](#roadmap).
+> **Status: 1.4 — stable.** Daily driver on my own setup. New in 1.4: Open WebUI is no longer part
+> of the app — the built-in chat (in the window and in the browser) does everything it was used for.
+> Have it installed from an older version? Settings offer an **Uninstall** button with a backup
+> first — see the [Roadmap](#roadmap).
 > [Bug reports and feedback](../../issues) are welcome. Project page: https://cyryllo.github.io/LamaDeck/
 
 ![LamaDeck — Dashboard](screenshots/lamadeck-dashboard.png)
@@ -29,18 +30,16 @@ does and how to turn it on** (also on the [project page](https://cyryllo.github.
 - Python 3 + **PyQt6**, **requests**
 - **systemd** + **polkit** (`pkexec`) — standard on KDE/Debian; `install.sh` offers to install
   `pkexec` via `apt` if it's missing (needed for every action requiring admin rights)
-- **curl** — used by the app's own install buttons (Ollama, and uv for Open WebUI/LiteLLM);
+- **curl** — used by the app's own install buttons (Ollama, and uv for LiteLLM/SearXNG);
   `install.sh` offers to install it via `apt` if it's missing
 - Ollama (if you don't have it, the app installs it with one click)
-- Optional: **uv** (for installing Open WebUI and LiteLLM — the app installs it itself if needed)
+- Optional: **uv** (for installing LiteLLM and SearXNG — the app installs it itself if needed)
 - Optional: the **QtPdf** module for PDF attachments in the chat — included in the pip PyQt6;
   on Debian it's `python3-pyqt6.qtpdf` (`install.sh` offers it, the `.deb` pulls it in)
 - Optional: the **QtWebEngine** module (about 100 MB) for the "Page" view of the file preview in
   the chat — web pages and games shown inside the app. pip: `PyQt6-WebEngine`; Debian/Ubuntu:
   `python3-pyqt6.qtwebengine` (`install.sh` installs or offers it, the `.deb` and the AppImage
   include it). Without it, "Page" opens the file in your web browser
-- Optional: `ffmpeg`, `pandoc`, `zstd` (full Open WebUI functionality — voice, document RAG;
-  the app offers to install these via `apt` right after a successful Open WebUI install)
 
 ## Installation and running
 
@@ -109,16 +108,15 @@ python3 lamadeck.py
 
 ## Features
 
-The window has a sidebar with eight screens, in a dark Breeze look (Inter + JetBrains Mono
+The window has a sidebar with seven screens, in a dark Breeze look (Inter + JetBrains Mono
 fonts are bundled, so it looks the same everywhere).
 
 **Dashboard**
-- One switch for all services (Ollama, LiteLLM router, Open WebUI) plus "Restart" and "Stop all"
+- One switch for all services (Ollama, LiteLLM router) plus "Restart" and "Stop all"
 - A card per service with its status and its own on/off switch — or an "Install" button if it's
-  missing (Ollama via its official script, the others via `uv`, no Docker, no admin rights)
+  missing (Ollama via its official script, the router via `uv`, no Docker, no admin rights)
 - Ollama card: which hosts are online, which models are loaded in memory, live GPU load
 - Router card: the routes (alias → model @ hosts) at a glance
-- Open WebUI card: one big button — install / start / open in the browser
 - Computer resources: CPU, VRAM and RAM gauges, network and CPU charts
 
 **Ollama hosts**
@@ -142,8 +140,8 @@ fonts are bundled, so it looks the same everywhere).
 - What to do when a model is on several hosts: take turns, least busy, or fastest
 - Choose which models the router offers under their own names (checkbox per model and host)
 - Optional **API key** — off by default (anyone on your network can use the models)
-- Ready-made settings for **Continue.dev** (a `config.yaml` to copy) and step-by-step instructions
-  for connecting **Open WebUI**
+- Ready-made settings for **Continue.dev** (a `config.yaml` to copy); any other program that
+  speaks the OpenAI API connects to the same address
 - Changes wait for "Restart the router" — no surprise downtime
 
 **Models**
@@ -169,8 +167,7 @@ fonts are bundled, so it looks the same everywhere).
 
 ![Chat with speed statistics](screenshots/lamadeck-chat.png)
 
-- A simple built-in chat with any model on any host, straight from Ollama — works without Open
-  WebUI and without the router
+- A built-in chat with any model on any host, straight from Ollama — works without the router
 - Answers stream in as they're written, with formatting (code blocks, lists, tables) and a
   **copy** icon above every code block; stop at any time
 - Small icons in the message headers: **copy** an answer, **regenerate** the last answer (with
@@ -256,17 +253,8 @@ fonts are bundled, so it looks the same everywhere).
   never ask. Works in the window and in the chat in the browser
 - No new dependencies: the MCP client uses `requests` and the standard library
 
-**Open WebUI**
-- Start, restart, stop, open in the browser, copy the address
-- Settings: open the browser after start, require login (only switchable off while there are no
-  accounts — otherwise Open WebUI would lock existing users out), port
-- Installation details: environment, where chats are stored, whether it's connected to the router;
-  **one-click backup** of all chat data (a ZIP file)
-- After a fresh install, offers the optional `ffmpeg`/`pandoc`/`zstd` packages (voice, document
-  RAG — the only step that needs admin rights)
-
 **Log**
-- Messages from Ollama, LiteLLM, Open WebUI and the app itself in one place, filterable per service
+- Messages from Ollama, LiteLLM, SearXNG and the app itself in one place, filterable per service
 - Errors come with a **plain explanation** of what they mean and, where it applies, a "Show host"
   link
 - Save to a file, clear the view, auto-scroll
@@ -277,8 +265,7 @@ fonts are bundled, so it looks the same everywhere).
 <img src="screenshots/lamadeck-tray.png" alt="Tray panel" width="300">
 
 - A tray icon with a small panel: the installed services with on/off switches, CPU / VRAM / RAM,
-  models in memory, and buttons to open the built-in chat or the control panel (plus a small
-  "WebUI" button while Open WebUI is running)
+  models in memory, and buttons to open the built-in chat or the control panel
 - Closing the window hides it in the tray; quit from the icon's menu
 - Optionally start the program after login, already hidden in the tray
 - Only one copy runs at a time — starting it again just brings the window back
@@ -287,9 +274,11 @@ fonts are bundled, so it looks the same everywhere).
 **Settings**
 - Interface language — Polish, English, German, Spanish, French, Portuguese, Italian; switches
   instantly, remembered between runs
-- Autostart of all three services in one place: Ollama with the system, the router and Open WebUI
-  after login
-- Versions and on-demand update checks for Ollama, LiteLLM, Open WebUI and SearXNG
+- Autostart of the services in one place: Ollama with the system, the router after login
+- Versions and on-demand update checks for Ollama, LiteLLM and SearXNG
+- **Open WebUI from an older version** (1.3 and earlier installed it): an "Uninstall..." button —
+  offers a ZIP backup of its data (accounts, chats, files) first, then stops it and removes its
+  service and the program. Nothing is deleted without asking
 - Chat: the embedding model used to search large files (or a one-click download of the
   recommended one) and the **web search** source: off, SearXNG on this computer (install, start,
   stop, autostart, update, remove — for the user, no root), SearXNG at another address, or
@@ -306,7 +295,7 @@ fonts are bundled, so it looks the same everywhere).
 
 **Done:**
 
-- [x] Multi-host model management, LiteLLM router, Open WebUI with one click, log with plain
+- [x] Multi-host model management, LiteLLM router, log with plain
   explanations, tray panel, seven languages
 - [x] Built-in chat: attachments and documents, large files searched by excerpts, links in a
   question, saved conversations, context usage, thinking on/off, regenerate and edit, copy and
@@ -325,8 +314,12 @@ fonts are bundled, so it looks the same everywhere).
   running old one after an update; 1.3.2: readable links and LaTeX arrows in answers, the question
   box on a phone; 1.3.3: the APT repository moves to deb.cyryllo.pl (existing installs move by
   themselves); 1.3.4: Stop doesn't freeze the window, "Stop and send" adds instructions mid-answer
+- [x] **1.4** — Open WebUI removed: the built-in chat replaces it; existing installs get an
+  "Uninstall" button with a backup first
 
-**Next:** polishing from everyday use. Ideas and wishes are welcome in the [issues](../../issues).
+**Next — 1.5:** a console for the model — it runs commands (tests, builds, `git status`) in the
+chat's working folder, in a sandbox, and only after you approve each one. Ideas and wishes are
+welcome in the [issues](../../issues).
 
 ## Notes
 

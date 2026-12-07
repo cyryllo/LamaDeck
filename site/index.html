@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LamaDeck</title>
-<meta name="description" content="LamaDeck - a KDE desktop control panel for your local AI stack: Ollama on several hosts, a LiteLLM router, Open WebUI and a built-in chat. No terminal, no Docker, no cloud.">
+<meta name="description" content="LamaDeck - a KDE desktop control panel for your local AI stack: Ollama on several hosts, a LiteLLM router and a built-in chat, also in your web browser. No terminal, no Docker, no cloud.">
 <link rel="icon" href="img/logo.png">
 <link rel="alternate" hreflang="pl" href="pl/">
 <link rel="stylesheet" href="style.css">
@@ -27,7 +27,7 @@
 
 <main>
   <div class="wrap intro">
-    <span class="status">Version 1.3 · free and open source (GPL-3.0)</span>
+    <span class="status">Version 1.4 · free and open source (GPL-3.0)</span>
     <h1>A control panel for your local AI stack</h1>
     <p class="lead">LamaDeck is a desktop app for KDE that runs Ollama on every computer in your
       home network, joins all their models behind one address for VS Code and other tools, and
@@ -42,7 +42,7 @@
 
   <div class="wrap-wide">
     <figure class="shot">
-      <img src="img/lamadeck-dashboard.png" alt="LamaDeck dashboard: switches for Ollama, the LiteLLM router and Open WebUI, hosts online, loaded models and CPU, VRAM and RAM gauges" width="1600" height="900">
+      <img src="img/lamadeck-dashboard.png" alt="LamaDeck dashboard: switches for Ollama and the LiteLLM router, hosts online, loaded models and CPU, VRAM and RAM gauges" width="1600" height="900">
       <figcaption>Dashboard: every service with its own switch, the models in memory, and the load on this computer.</figcaption>
     </figure>
   </div>
@@ -79,13 +79,13 @@
           saved on your disk.</p>
       </article>
       <article class="feature">
-        <h3>Open WebUI with one click</h3>
-        <p>Installed and run without Docker or admin rights. Start, stop, open it in the browser,
-          change the port and back up all chats to a ZIP file.</p>
+        <h3>Ollama settings without editing files</h3>
+        <p>Keep models in memory longer, a bigger context window, Vulkan instead of ROCm: every
+          service setting with a short description, saved together with a single restart.</p>
       </article>
       <article class="feature">
         <h3>Logs that explain themselves</h3>
-        <p>Ollama, LiteLLM, Open WebUI and the app in one list. Errors get a plain explanation of
+        <p>Ollama, LiteLLM, SearXNG and the app in one list. Errors get a plain explanation of
           what went wrong, and a link to the host they mention.</p>
       </article>
     </div>
@@ -219,7 +219,7 @@ cd LamaDeck
         <div class="milestone">
           <h3>1.0 – 1.1 · done</h3>
           <ul>
-            <li><span class="done">Done:</span> hosts, models, LiteLLM router, Open WebUI, log, tray,
+            <li><span class="done">Done:</span> hosts, models, LiteLLM router, log, tray,
               seven languages</li>
             <li><span class="done">Done:</span> chat with attachments, saved conversations, context
               usage, thinking on/off, Markdown export</li>
@@ -238,7 +238,7 @@ cd LamaDeck
               the file preview in the browser</li>
           </ul>
         </div>
-        <div class="milestone now">
+        <div class="milestone">
           <h3>1.3 · done: MCP servers in the chat</h3>
           <ul>
             <li><span class="done">1.3.0:</span> tools of other programs through MCP - any number of
@@ -254,9 +254,18 @@ cd LamaDeck
               adds instructions while the model is still working</li>
           </ul>
         </div>
+        <div class="milestone now">
+          <h3>1.4 · done: one chat instead of two</h3>
+          <ul>
+            <li><span class="done">1.4.0:</span> Open WebUI removed - the built-in chat replaces it;
+              existing installs get an "Uninstall..." button in Settings that offers a ZIP backup of
+              its data first</li>
+          </ul>
+        </div>
         <div class="milestone">
-          <h3>Next</h3>
-          <p>Polishing from everyday use. Ideas and wishes are welcome in the
+          <h3>Next: 1.5 · a console for the model</h3>
+          <p>The model runs commands in the chat's working folder, inside a sandbox (bubblewrap),
+            and you approve every command. Ideas and wishes are welcome in the
             <a href="https://github.com/cyryllo/LamaDeck/issues">issues</a>.</p>
         </div>
       </div>

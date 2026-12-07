@@ -23,8 +23,8 @@ repository). If you installed LamaDeck from the old repository (cyryllo.github.i
 then `chmod +x LamaDeck-*-x86_64.AppImage` and run it. On the first start it asks whether to add
 itself to the applications menu.
 
-You'll find LamaDeck in the menu under **Utilities**. Everything else — Ollama, the router, Open
-WebUI, SearXNG — is installed from inside the app, with one button each.
+You'll find LamaDeck in the menu under **Utilities**. Everything else — Ollama, the router,
+SearXNG — is installed from inside the app, with one button each.
 
 > You don't need a terminal for anything below. When an action needs administrator rights
 > (installing Ollama, changing its settings), the usual KDE password dialog appears.
@@ -38,19 +38,16 @@ The first screen shows the whole stack on this computer:
 - **Ollama** — the switch starts and stops the Ollama service. The card lists the hosts that are
   online, the models loaded in memory and the GPU load.
 - **LiteLLM Router** — one address for all your programs (see [LiteLLM Router](#litellm-router)).
-- **Open WebUI** — the big button means *Install*, *Start* or *Open in browser*, depending on
-  the state.
-- **Computer resources** — CPU, VRAM and RAM, network traffic and processor load, updated every
-  two seconds.
+- **Computer resources** (the wide card below) — CPU, VRAM and RAM, network traffic and processor
+  load, updated every two seconds.
 
 **Installing the services:** a card of something that isn't installed yet shows an **Install**
 button instead of the switch. Ollama is installed with its official script (asks for your
-password); the router and Open WebUI install for your user only, without a password and without
-Docker. The installation runs in the background, and you get a desktop notification when it
+password); the router installs for your user only, without a password and without Docker. The installation runs in the background, and you get a desktop notification when it
 finishes.
 
-At the top, **All services** starts or stops everything in the right order, **Restart** restarts
-it, and **Stop all** stops it.
+At the top, **All services** starts or stops Ollama and the router in the right order, **Restart**
+restarts them, and **Stop all** stops them.
 
 ## Ollama hosts
 
@@ -103,8 +100,8 @@ Embedding, Vision). Each tile has **Load** / **Unload** (to or from memory), **C
 
 ![Chat with web search](img/en/czat.png)
 
-A simple chat with any model on any host, straight from Ollama — it works without Open WebUI and
-without the router.
+A chat with any model on any host, straight from Ollama — with files, the web and tools. It
+doesn't need the router.
 
 **Basics:**
 
@@ -328,30 +325,16 @@ behind which are the models of all your hosts.
   alias, so you can swap the model behind it without changing anything in them.
 - **When a model is on several hosts** — take turns, least busy, or fastest.
 - **All models** — which models the router offers under their own names.
-- **Connect a program** — ready settings for **Continue.dev** (a `config.yaml` to copy) and
-  step-by-step instructions for **Open WebUI**.
+- **Connect a program** → **Config for Continue...** — ready settings for **Continue.dev** (a
+  `config.yaml` to copy, with your aliases first). Your own scripts can use the same address.
 - **API key** — off by default (anyone on your network can use the models); on, the key is added
   to the Continue settings.
-
-## Open WebUI
-
-![Open WebUI](img/en/webui.png)
-
-A full chat in the browser (user accounts, knowledge bases, voice) — installed without Docker.
-
-- The big button **installs**, **starts** or **opens** Open WebUI in the browser. **Restart**,
-  **Stop** and **Copy address** are below.
-- **Settings:** open the browser after start, **Require login** (can be turned off only while
-  there are no accounts), and the port.
-- **Back up data** saves all chats and accounts to a ZIP file.
-- **Connect to the router...** shows how to add the router in Open WebUI, so it sees the models
-  of all your hosts.
 
 ## Log
 
 ![Log](img/en/dziennik.png)
 
-Messages from Ollama, LiteLLM, Open WebUI, SearXNG and LamaDeck itself in one place. The buttons at
+Messages from Ollama, LiteLLM, SearXNG and LamaDeck itself in one place. The buttons at
 the top filter by service. Errors come with a **plain explanation** of what they mean and, where
 it applies, a link to the host. **Save to file** keeps the log; **Clear view** only hides it.
 
@@ -364,10 +347,10 @@ log in again).
 ![Settings](img/en/ustawienia.png)
 
 - **Interface language** — seven languages, the change is immediate.
-- **Autostart** — Ollama with the system, the router and Open WebUI after login.
+- **Autostart** — Ollama with the system, the router after login.
 - **System tray icon** and **Start the program after login** — see [System tray](#system-tray).
-- **Versions and updates** — **Check for updates** for Ollama, LiteLLM, Open WebUI and SearXNG.
-  Nothing updates by itself.
+- **Versions and updates** — **Check for updates** for Ollama, LiteLLM and SearXNG. Nothing updates
+  by itself.
 - **Chat** — the model for searching large files, the default write permission in the working
   folder (see [Working folder](#working-folder)) and the web search source (see [Chat](#chat)):
 
@@ -381,6 +364,26 @@ log in again).
   **Apply recommended values** fills in a starting set (16k-token context, 30 minutes in memory,
   two models at once, Vulkan for AMD graphics) — it only fills the form, so look it over first.
   **Save** writes everything at once and restarts Ollama once (asks for your password).
+
+### Open WebUI from an older version
+
+Older versions of LamaDeck could install Open WebUI. From 1.4.0 it's no longer part of the program —
+the built-in [Chat](#chat) and the [chat in the browser](#chat-in-the-browser) do its job. If Open
+WebUI is still on your computer, LamaDeck shows one information window at the first start (**Go to
+Settings** or **Later**), and the **Versions and updates** card gets the row *Open WebUI · no longer
+part of the program* with an **Uninstall...** button. The row appears only while Open WebUI is
+installed.
+
+**Uninstall...** first asks for confirmation. Open WebUI keeps its data (accounts, chats, uploaded
+files) inside its own program folder, so the data go away together with it. That's why, when there
+are any, the **Open WebUI data** window asks what to do:
+
+- **Back up and uninstall** — you choose where to save a `.zip` with the data, then it uninstalls,
+- **Delete without a backup** — asks once more, then deletes everything,
+- **Cancel** — nothing changes.
+
+Then LamaDeck stops Open WebUI, removes its user service (`open-webui.service`) and uninstalls the
+program (`uv tool uninstall open-webui`). Nothing is removed without your answer.
 
 ## System tray
 
@@ -405,7 +408,6 @@ Turn on *Settings → System tray icon*. Then:
 | Chat conversations (the window and the browser share them) | `~/.local/share/LamaDeck/czaty/` |
 | SearXNG | `~/.local/share/LamaDeck/searxng/`, settings in `~/.config/LamaDeck/searxng/` |
 | Router settings | `~/.config/LamaDeck/litellm_config.yaml` |
-| Open WebUI | `~/.local/share/uv/tools/open-webui/` |
 
 Removing or updating LamaDeck doesn't touch any of these. Nothing leaves your computer, except web
 searches you turn on yourself.

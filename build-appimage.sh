@@ -127,7 +127,7 @@ rm -rf "$APP_DIR/usr/share/lamadeck/vendor/__pycache__"  # WHY: Python cache fro
 # WHY:  -s (no user site-packages) and -E (ignore PYTHONPATH/PYTHONHOME): a PyQt6
 #       installed with "pip --user" or the user's Python settings must not mix
 #       with the bundled one. Flags instead of environment variables, so nothing
-#       leaks into the programs the app starts (systemctl, uv, Open WebUI...).
+#       leaks into the programs the app starts (systemctl, uv, LiteLLM...).
 cat > "$APP_DIR/AppRun" <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -141,8 +141,8 @@ cat > "$APP_DIR/lamadeck.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=LamaDeck
-Comment=Control panel for your local AI stack (Ollama, LiteLLM, Open WebUI)
-Comment[pl]=Panel sterowania lokalnym stosem AI (Ollama, LiteLLM, Open WebUI)
+Comment=Control panel for your local AI stack (Ollama, LiteLLM, chat)
+Comment[pl]=Panel sterowania lokalnym stosem AI (Ollama, LiteLLM, czat)
 Exec=lamadeck
 Icon=lamadeck
 Categories=Utility;

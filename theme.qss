@@ -54,7 +54,6 @@ QLabel#allState { font-size: 10pt; font-weight: 600; }
 QLabel#allState[state="ok"] { color: #5fd38d; }
 QLabel#allState[state="warn"] { color: #f0b453; }
 QLabel#allState[state="error"] { color: #f47c84; }
-QLabel#stateTitle { font-size: 11.5pt; font-weight: 600; }
 /* Kolor stanu w tekście (np. "online", "w pamięci") */
 QLabel[state="ok"]      { color: #5fd38d; }
 QLabel[state="warn"]    { color: #f0b453; }
@@ -84,6 +83,18 @@ QPushButton#sidebarLink {
     text-align: left;
 }
 QPushButton#sidebarLink:hover { background: transparent; color: #3daee9; }
+/* Link wsparcia "Postaw mi kawę" nad linkiem do repozytorium - kolory buycoffee.to */
+QPushButton#sidebarCoffee {
+    min-height: 0;
+    padding: 8px 8px 0 18px;
+    border: none;
+    background: transparent;
+    color: #f2a33a;
+    font-size: 9pt;
+    font-weight: 600;
+    text-align: left;
+}
+QPushButton#sidebarCoffee:hover { background: transparent; color: #ffb84f; }
 
 /* --- Pasek boczny ---
  * DLACZEGO QListWidget: daje gotową obsługę klawiatury i zaznaczenia,
@@ -165,7 +176,7 @@ QPushButton:hover { background: #38404a; }
 QPushButton:pressed { background: #2a2f36; }
 QPushButton:disabled { color: #6b737d; border-color: #353b43; }
 
-/* Główna akcja ekranu (Dodaj host, Pobierz, Otwórz Open WebUI) */
+/* Główna akcja ekranu (Dodaj host, Pobierz, Wyślij) */
 QPushButton#primary {
     background: #3daee9;
     border-color: #3daee9;
@@ -173,17 +184,6 @@ QPushButton#primary {
     font-weight: 700;
 }
 QPushButton#primary:hover { background: #5bbcee; }
-
-/* Duży przycisk uruchomienia Open WebUI */
-QPushButton#launch {
-    min-height: 56px;
-    border-radius: 12px;
-    background: #3daee9;
-    border: none;
-    color: #0b1a24;
-    font-size: 13pt;
-    font-weight: 700;
-}
 
 /* Akcje niszczące (Zatrzymaj, Usuń) */
 QPushButton#danger { color: #f47c84; border-color: #6b3a3f; }
@@ -345,6 +345,7 @@ Paleta {
     qproperty-boczny: #c9cfd6;
     qproperty-bocznyWybrany: #7cc8f0;
     qproperty-ok: #5fd38d;
+    qproperty-kawa: #f2a33a;
 }
 Przelacznik {
     qproperty-kolorWlaczony: #3daee9;
@@ -391,13 +392,7 @@ QPushButton#primarySmall {
 QPushButton#small, QPushButton#smallDanger { min-height: 28px; padding: 0 10px; font-size: 9pt; }
 QPushButton#smallDanger { color: #f47c84; border-color: #6b3a3f; }
 QPushButton#smallDanger:hover { background: #3a2326; }
-QPushButton#launchSmall {
-    min-height: 52px; border-radius: 10px; border: none;
-    background: #3daee9; color: #0b1a24; font-size: 11pt; font-weight: 700;
-}
-QPushButton#launchSmall:hover, QPushButton#launch:hover { background: #5bbcee; }
-QPushButton#launch { min-height: 60px; font-size: 12.5pt; }
-QPushButton#primary:disabled, QPushButton#launch:disabled, QPushButton#launchSmall:disabled {
+QPushButton#primary:disabled {
     background: #2f4a5c; border-color: #2f4a5c; color: #6b8396;
 }
 QPushButton#link {
@@ -419,8 +414,6 @@ QFrame#cardRow QFrame#hostRow[last="true"] { border-bottom: none; }
 QFrame#cardRow QLabel { background: transparent; }
 QFrame#card QLabel#dotSmall { border-radius: 4px; background: #6b737d; }
 QFrame#card QLabel#dotSmall[state="ok"] { background: #5fd38d; }
-QFrame#card QLabel#dotBig { border-radius: 5px; background: #6b737d; }
-QFrame#card QLabel#dotBig[state="ok"] { background: #5fd38d; }
 QFrame#card QLabel#chip, QFrame#card QLabel#chipMuted {
     padding: 4px 10px; border-radius: 11px;
     font-family: "JetBrains Mono"; font-size: 9pt;
@@ -438,20 +431,6 @@ QFrame#card QLabel#pill[state="ok"]      { background: #1c3a29; color: #5fd38d; 
 QFrame#card QLabel#pill[state="warn"]    { background: #3a3020; color: #f0d29a; }
 QFrame#card QLabel#pill[state="stopped"] { background: #3a2326; color: #f47c84; }
 QLabel#pill { padding: 4px 12px; border-radius: 11px; font-size: 9pt; font-weight: 600; }
-
-/* --- Miniatura okna czatu --- */
-QFrame#thumb { background: #15181b; border: 1px solid #3a4048; border-radius: 8px; }
-QFrame#thumb QFrame { border: none; }
-QFrame#thumbBar { background: #202429; border-top-left-radius: 8px; border-top-right-radius: 8px; }
-QFrame#thumbDot { background: #444c56; border-radius: 4px; }
-QFrame#thumbUrl, QFrame#thumbBubble { background: #2c3138; border-radius: 6px; }
-QFrame#thumbSide { background: #1d2024; border-bottom-left-radius: 8px; }
-QFrame#thumbLine { background: #3a4048; border-radius: 3px; }
-QFrame#thumbLineStrong { background: #3a4048; border-radius: 4px; }
-QFrame#thumbBubble { background: #262a30; border-radius: 4px; }
-QFrame#thumbBubbleMine { background: #1d3a4f; border-radius: 4px; }
-QFrame#thumbInput { background: #262a30; border: 1px solid #3a4048; border-radius: 6px; }
-QLabel#thumbCaption { font-family: "JetBrains Mono"; font-size: 7.5pt; color: #a3abb5; background: transparent; }
 
 /* --- Router: wybór strategii, pasek "zmiany czekają" --- */
 QFrame#choice { background: #2c3138; border: 1px solid #3a4048; border-radius: 8px; }
@@ -476,7 +455,7 @@ QLabel#progressText { color: #c9cfd6; font-size: 9pt; }
 QFrame#searchPanel { background: transparent; }
 QFrame#searchPanel QLabel { background: transparent; }
 
-/* --- Ustawienia: wiersze z kreską u góry, jak w makiecie WebUI --- */
+/* --- Ustawienia: wiersze z kreską u góry (wzór: makieta WebUI) --- */
 QFrame#settingRow { background: transparent; border: none; border-top: 1px solid #353b43; }
 QFrame#settingRow QLabel { background: transparent; }
 
@@ -492,7 +471,6 @@ QLabel#logTime { font-family: "JetBrains Mono"; color: #8a929c; font-size: 9.5pt
 QLabel#logService { font-size: 9pt; font-weight: 600; color: #c9cfd6; }
 QLabel#logService[usluga="Ollama"]     { color: #9fd6f3; }
 QLabel#logService[usluga="LiteLLM"]    { color: #d9b8f0; }
-QLabel#logService[usluga="Open WebUI"] { color: #a6e6bf; }
 QLabel#logService[usluga="SearXNG"]    { color: #f3d29f; }
 QFrame#logRow QLabel#logLevel { font-size: 8pt; font-weight: 700; padding: 2px 0; border-radius: 4px; background: #2c3138; color: #c9cfd6; }
 QFrame#logRow QLabel#logLevel[poziom="warn"]  { background: #3a3020; color: #f0d29a; }

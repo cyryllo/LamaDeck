@@ -3,8 +3,8 @@
 Panel sterowania lokalnym stosem AI — aplikacja desktopowa (PyQt6) pod KDE. Zaczynała jako
 prosty manager usługi [Ollamy](https://ollama.com), a wyrosła w jedno miejsce dla całego
 stosu: zarządzanie modelami na wielu hostach naraz, agregator modeli (LiteLLM) wystawiający
-jeden endpoint zgodny z API OpenAI dla narzędzi typu Continue/VS Code, panel czatu
-w przeglądarce (Open WebUI) i wbudowany czat, który umie szukać w internecie, podawać źródła
+jeden endpoint zgodny z API OpenAI dla narzędzi typu Continue/VS Code
+i wbudowany czat, który umie szukać w internecie, podawać źródła
 i pracować na Twoich plikach — także w przeglądarce, również na telefonie.
 Bez terminala, bez Dockera, bez chmury —
 wszystko działa lokalnie, w Twoim LAN.
@@ -13,9 +13,10 @@ wszystko działa lokalnie, w Twoim LAN.
 > z Ollamą. Aktualizacja ze starej nazwy zachowuje ustawienia i rozmowy — program sam je
 > przenosi przy pierwszym uruchomieniu.
 
-> **Status: 1.3 — stabilna.** Używam jej na co dzień na własnym sprzęcie. Nowość w 1.3: serwery
-> MCP w czacie — model korzysta z narzędzi innych programów (np. ArchFlow rysuje diagramy), przez
-> http albo https — patrz [Plan](#plan).
+> **Status: 1.4 — stabilna.** Używam jej na co dzień na własnym sprzęcie. Nowość w 1.4: Open WebUI
+> nie jest już częścią programu — wbudowany czat (w oknie i w przeglądarce) robi wszystko, do czego
+> był potrzebny. Masz go ze starszej wersji? W Ustawieniach jest przycisk **Odinstaluj**, najpierw
+> z kopią zapasową — patrz [Plan](#plan).
 > [Zgłoszenia błędów i uwagi](../../issues) są mile widziane. Strona projektu: https://cyryllo.github.io/LamaDeck/pl/
 
 **Pierwszy raz? [Instrukcja](docs/PRZEWODNIK.md) pokazuje każdy ekran na zrzutach — co robi każda
@@ -28,18 +29,16 @@ funkcja i jak ją włączyć** (także na [stronie projektu](https://cyryllo.git
 - Python 3 + **PyQt6**, **requests**
 - **systemd** + **polkit** (`pkexec`) — standard na KDE/Debian; `install.sh` proponuje instalację
   `pkexec` przez `apt`, jeśli go brakuje (potrzebne do każdej akcji wymagającej uprawnień admina)
-- **curl** — używany przez własne przyciski instalacyjne appki (Ollama, oraz uv dla Open WebUI/LiteLLM);
+- **curl** — używany przez własne przyciski instalacyjne appki (Ollama, oraz uv dla LiteLLM/SearXNG);
   `install.sh` proponuje jego instalację przez `apt`, jeśli go brakuje
 - Ollama (jeśli jej nie masz, aplikacja sama ją zainstaluje jednym przyciskiem)
-- Opcjonalnie: **uv** (do instalacji Open WebUI i LiteLLM — aplikacja doinstaluje je sama w razie potrzeby)
+- Opcjonalnie: **uv** (do instalacji LiteLLM i SearXNG — aplikacja doinstaluje je sama w razie potrzeby)
 - Opcjonalnie: moduł **QtPdf** do załączników PDF w czacie — jest w PyQt6 z pip; w Debianie to
   `python3-pyqt6.qtpdf` (`install.sh` zaproponuje instalację, pakiet `.deb` dociąga go sam)
 - Opcjonalnie: moduł **QtWebEngine** (ok. 100 MB) do widoku "Strona" w podglądzie plików w czacie —
   strony WWW i gry pokazane w programie. pip: `PyQt6-WebEngine`; Debian/Ubuntu:
   `python3-pyqt6.qtwebengine` (`install.sh` go instaluje albo proponuje, `.deb` i AppImage go mają).
   Bez niego "Strona" otwiera plik w przeglądarce
-- Opcjonalnie: `ffmpeg`, `pandoc`, `zstd` (pełna funkcjonalność Open WebUI — głos, dokumenty w RAG;
-  aplikacja proponuje ich instalację przez `apt` zaraz po udanej instalacji Open WebUI)
 
 ## Instalacja i uruchomienie
 
@@ -108,17 +107,16 @@ python3 lamadeck.py
 
 ## Funkcje
 
-Okno ma pasek boczny z ośmioma ekranami, w ciemnym wyglądzie Breeze (czcionki Inter
+Okno ma pasek boczny z siedmioma ekranami, w ciemnym wyglądzie Breeze (czcionki Inter
 i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym komputerze).
 
 **Panel główny**
-- Jeden przełącznik dla wszystkich usług (Ollama, router LiteLLM, Open WebUI) oraz „Uruchom
+- Jeden przełącznik dla wszystkich usług (Ollama, router LiteLLM) oraz „Uruchom
   ponownie” i „Zatrzymaj wszystko”
 - Karta każdej usługi ze stanem i własnym przełącznikiem — albo przyciskiem „Zainstaluj”, gdy jej
-  brakuje (Ollama oficjalnym skryptem, reszta przez `uv`, bez Dockera i bez roota)
+  brakuje (Ollama oficjalnym skryptem, router przez `uv`, bez Dockera i bez roota)
 - Karta Ollamy: które hosty są online, które modele są w pamięci, obciążenie GPU na żywo
 - Karta routera: trasy (alias → model @ hosty) w jednym rzucie oka
-- Karta Open WebUI: jeden duży przycisk — zainstaluj / uruchom / otwórz w przeglądarce
 - Zasoby komputera: wskaźniki CPU, VRAM i RAM, wykresy sieci i procesora
 
 **Hosty Ollama**
@@ -142,8 +140,8 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 - Co robić, gdy model jest na kilku hostach: na zmianę, najmniej zajęty albo najszybszy
 - Wybór, które modele router udostępnia pod własnymi nazwami (pole wyboru przy modelu i hoście)
 - Opcjonalny **klucz API** — domyślnie wyłączony (każdy w Twojej sieci może używać modeli)
-- Gotowe ustawienia dla **Continue.dev** (`config.yaml` do skopiowania) i instrukcja krok po kroku
-  dla **Open WebUI**
+- Gotowe ustawienia dla **Continue.dev** (`config.yaml` do skopiowania); każdy inny program
+  znający API OpenAI łączy się pod ten sam adres
 - Zmiany czekają na „Uruchom ponownie router” — bez niespodziewanego przestoju
 
 **Modele**
@@ -170,8 +168,7 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 
 ![Czat ze statystykami szybkości](screenshots/lamadeck-chat_pl.png)
 
-- Prosty wbudowany czat z dowolnym modelem na dowolnym hoście, prosto z Ollamy — działa bez Open
-  WebUI i bez routera
+- Wbudowany czat z dowolnym modelem na dowolnym hoście, prosto z Ollamy — działa bez routera
 - Odpowiedź pojawia się na bieżąco, z formatowaniem (bloki kodu, listy, tabele) i linkiem
   ikoną **kopiowania** nad każdym blokiem kodu; można ją przerwać
 - Małe ikony w nagłówkach wiadomości: **kopiuj** odpowiedź, **wygeneruj ponownie** ostatnią
@@ -253,17 +250,8 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   odczytu nigdy nie pytają. Działa w oknie i w czacie w przeglądarce
 - Bez nowych zależności: klient MCP używa `requests` i biblioteki standardowej
 
-**Open WebUI**
-- Uruchom, uruchom ponownie, zatrzymaj, otwórz w przeglądarce, kopiuj adres
-- Ustawienia: otwieranie przeglądarki po starcie, wymaganie logowania (wyłączyć da się tylko,
-  dopóki nie ma kont — inaczej Open WebUI zablokowałby istniejących użytkowników), port
-- Szczegóły instalacji: środowisko, gdzie są czaty, czy jest połączony z routerem;
-  **kopia zapasowa** wszystkich czatów jednym kliknięciem (plik ZIP)
-- Po świeżej instalacji propozycja opcjonalnych pakietów `ffmpeg`/`pandoc`/`zstd` (głos, dokumenty
-  w RAG — jedyny krok wymagający uprawnień administratora)
-
 **Dziennik**
-- Komunikaty Ollamy, LiteLLM, Open WebUI i samego programu w jednym miejscu, z filtrem usług
+- Komunikaty Ollamy, LiteLLM, SearXNG i samego programu w jednym miejscu, z filtrem usług
 - Błędy z **prostym wyjaśnieniem**, co znaczą, i — gdy to ma sens — linkiem „Pokaż host”
 - Zapis do pliku, czyszczenie widoku, automatyczne przewijanie
 - Dziennik usługi Ollama wymaga uprawnień: wczytasz go raz (hasło) albo zezwolisz na stałe
@@ -273,8 +261,7 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 <img src="screenshots/lamadeck-tray_pl.png" alt="Okienko zasobnika" width="300">
 
 - Ikona przy zegarze z małym panelem: zainstalowane usługi z przełącznikami, CPU / VRAM / RAM,
-  modele w pamięci i przyciski otwierające wbudowany czat albo panel zarządzania (a obok mały
-  przycisk „WebUI”, gdy Open WebUI działa)
+  modele w pamięci i przyciski otwierające wbudowany czat albo panel zarządzania
 - Zamknięcie okna chowa je do zasobnika; program kończysz z menu ikony
 - Opcjonalnie start programu po zalogowaniu, od razu schowanego w zasobniku
 - Działa tylko jedna kopia programu — ponowne uruchomienie po prostu pokazuje okno
@@ -283,9 +270,11 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 **Ustawienia**
 - Język interfejsu — polski, angielski, niemiecki, hiszpański, francuski, portugalski, włoski;
   zmiana od razu, zapamiętana między uruchomieniami
-- Autostart wszystkich trzech usług w jednym miejscu: Ollama razem z systemem, router i Open WebUI
-  po zalogowaniu
-- Wersje i sprawdzanie aktualizacji Ollamy, LiteLLM, Open WebUI i SearXNG na żądanie
+- Autostart usług w jednym miejscu: Ollama razem z systemem, router po zalogowaniu
+- Wersje i sprawdzanie aktualizacji Ollamy, LiteLLM i SearXNG na żądanie
+- **Open WebUI ze starszej wersji** (do 1.3 program go instalował): przycisk „Odinstaluj...” —
+  najpierw proponuje kopię zapasową danych (konta, rozmowy, pliki) w pliku ZIP, potem zatrzymuje
+  go i usuwa usługę oraz sam program. Nic nie znika bez pytania
 - Czat: model embeddingów do wyszukiwania w dużych plikach (albo pobranie zalecanego jednym
   przyciskiem) i źródło **wyszukiwania w internecie**: wyłączone, SearXNG na tym komputerze
   (instalacja, start, stop, autostart, aktualizacja, usuwanie — dla użytkownika, bez roota),
@@ -303,7 +292,7 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 
 **Zrobione:**
 
-- [x] Zarządzanie modelami na wielu hostach, router LiteLLM, Open WebUI jednym kliknięciem,
+- [x] Zarządzanie modelami na wielu hostach, router LiteLLM,
   dziennik z prostymi wyjaśnieniami, okienko w zasobniku, siedem języków
 - [x] Wbudowany czat: załączniki i dokumenty, duże pliki przeszukiwane fragmentami, linki
   w pytaniu, zapisywane rozmowy, zajętość kontekstu, myślenie wł./wył., ponowne generowanie
@@ -323,9 +312,12 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   na telefonie; 1.3.3: repozytorium APT przenosi się na deb.cyryllo.pl (istniejące instalacje
   przenoszą się same); 1.3.4: „Zatrzymaj” nie zamraża okna, „Przerwij i wyślij” — dopisek w trakcie
   odpowiedzi
+- [x] **1.4** — Open WebUI usunięty: zastępuje go wbudowany czat; kto go ma, dostaje przycisk
+  „Odinstaluj” z kopią zapasową
 
-**Dalej:** dopracowanie po codziennym używaniu. Pomysły i życzenia mile widziane w
-[zgłoszeniach](../../issues).
+**Dalej — 1.5:** konsola dla modelu — uruchamia polecenia (testy, budowanie, `git status`)
+w katalogu roboczym czatu, w piaskownicy i dopiero po Twojej zgodzie na każde. Pomysły i życzenia
+mile widziane w [zgłoszeniach](../../issues).
 
 ## Uwagi
 
