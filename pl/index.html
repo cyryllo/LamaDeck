@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LamaDeck</title>
-<meta name="description" content="LamaDeck - panel sterowania lokalnym stosem AI na KDE: Ollama na kilku komputerach, router LiteLLM, Open WebUI i wbudowany czat. Bez terminala, bez Dockera, bez chmury.">
+<meta name="description" content="LamaDeck - panel sterowania lokalnym stosem AI na KDE: Ollama na kilku komputerach, router LiteLLM i wbudowany czat, także w przeglądarce. Bez terminala, bez Dockera, bez chmury.">
 <link rel="icon" href="../img/logo.png">
 <link rel="alternate" hreflang="en" href="../">
 <link rel="stylesheet" href="../style.css">
@@ -27,7 +27,7 @@
 
 <main>
   <div class="wrap intro">
-    <span class="status">Wersja 1.3 · wolne i otwarte oprogramowanie (GPL-3.0)</span>
+    <span class="status">Wersja 1.4 · wolne i otwarte oprogramowanie (GPL-3.0)</span>
     <h1>Panel sterowania lokalnym stosem AI</h1>
     <p class="lead">LamaDeck to program na KDE, który obsługuje Ollamę na każdym komputerze
       w domowej sieci, łączy wszystkie ich modele pod jednym adresem dla VS Code i innych
@@ -43,7 +43,7 @@
 
   <div class="wrap-wide">
     <figure class="shot">
-      <img src="../img/lamadeck-dashboard_pl.png" alt="Panel główny LamaDeck: przełączniki Ollamy, routera LiteLLM i Open WebUI, hosty w sieci, wczytane modele oraz wskaźniki CPU, VRAM i RAM" width="1600" height="900">
+      <img src="../img/lamadeck-dashboard_pl.png" alt="Panel główny LamaDeck: przełączniki Ollamy i routera LiteLLM, hosty w sieci, wczytane modele oraz wskaźniki CPU, VRAM i RAM" width="1600" height="900">
       <figcaption>Panel główny: każda usługa z własnym przełącznikiem, modele w pamięci i obciążenie tego komputera.</figcaption>
     </figure>
   </div>
@@ -81,14 +81,13 @@
           linki do stron i rozmowy zapisywane na Twoim dysku.</p>
       </article>
       <article class="feature">
-        <h3>Open WebUI jednym kliknięciem</h3>
-        <p>Instalacja i uruchamianie bez Dockera i bez uprawnień administratora. Start, stop,
-          otwieranie w przeglądarce, zmiana portu i kopia zapasowa wszystkich czatów do pliku
-          ZIP.</p>
+        <h3>Ustawienia Ollamy bez edycji plików</h3>
+        <p>Dłuższe trzymanie modeli w pamięci, większe okno kontekstu, Vulkan zamiast ROCm:
+          każde ustawienie usługi z krótkim opisem, zapisywane razem, z jednym restartem.</p>
       </article>
       <article class="feature">
         <h3>Dziennik, który się tłumaczy</h3>
-        <p>Ollama, LiteLLM, Open WebUI i sam program na jednej liście. Błędy dostają proste
+        <p>Ollama, LiteLLM, SearXNG i sam program na jednej liście. Błędy dostają proste
           wyjaśnienie, co poszło nie tak, i link do hosta, o którym mówią.</p>
       </article>
     </div>
@@ -223,7 +222,7 @@ cd LamaDeck
         <div class="milestone">
           <h3>1.0 – 1.1 · zrobione</h3>
           <ul>
-            <li><span class="done">Gotowe:</span> hosty, modele, router LiteLLM, Open WebUI,
+            <li><span class="done">Gotowe:</span> hosty, modele, router LiteLLM,
               dziennik, zasobnik, siedem języków</li>
             <li><span class="done">Gotowe:</span> czat z załącznikami, zapisywane rozmowy,
               zajętość kontekstu, myślenie wł./wył., eksport do Markdown</li>
@@ -242,7 +241,7 @@ cd LamaDeck
               w przeglądarce</li>
           </ul>
         </div>
-        <div class="milestone now">
+        <div class="milestone">
           <h3>1.3 · zrobione: serwery MCP w czacie</h3>
           <ul>
             <li><span class="done">1.3.0:</span> narzędzia innych programów przez MCP - dowolnie wiele
@@ -258,9 +257,18 @@ cd LamaDeck
               - dopisek, gdy model jeszcze pracuje</li>
           </ul>
         </div>
+        <div class="milestone now">
+          <h3>1.4 · zrobione: jeden czat zamiast dwóch</h3>
+          <ul>
+            <li><span class="done">1.4.0:</span> Open WebUI usunięty - zastępuje go wbudowany czat;
+              przy istniejącej instalacji przycisk „Odinstaluj...” w Ustawieniach, który najpierw
+              proponuje kopię zapasową danych do pliku ZIP</li>
+          </ul>
+        </div>
         <div class="milestone">
-          <h3>Dalej</h3>
-          <p>Dopracowanie po codziennym używaniu. Pomysły i życzenia mile widziane w
+          <h3>Dalej: 1.5 · konsola dla modelu</h3>
+          <p>Model uruchamia polecenia w katalogu roboczym czatu, w piaskownicy (bubblewrap),
+            a każde polecenie wymaga Twojej zgody. Pomysły i życzenia mile widziane w
             <a href="https://github.com/cyryllo/LamaDeck/issues">zgłoszeniach</a>.</p>
         </div>
       </div>
