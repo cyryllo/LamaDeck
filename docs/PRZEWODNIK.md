@@ -529,7 +529,11 @@ zalogowaniu).
 - **Ikona w zasobniku systemowym** i **Uruchamiaj program po zalogowaniu** — patrz
   [Zasobnik systemowy](#zasobnik-systemowy).
 - **Wersje i aktualizacje** — **Sprawdź aktualizacje** dla Ollamy, LiteLLM i SearXNG. Nic nie
-  aktualizuje się samo.
+  aktualizuje się samo. Raz dziennie program sprawdza też w tle Ollamę i LiteLLM: nowa wersja widać
+  jako „· dostępna 0.40.22” tutaj, jako bursztynowy pasek z **Aktualizuj** na karcie Ollama / Router
+  LiteLLM na Panelu głównym (nowe modele często wymagają nowszej Ollamy), przy wersji każdego hosta
+  na ekranie **Hosty Ollama** (także zdalnych — te aktualizujesz na tamtym komputerze), w Dzienniku
+  i jako jedno powiadomienie na pulpicie na każdą wersję.
 - **Czat** — model do wyszukiwania w dużych plikach, domyślne uprawnienie zapisu w katalogu
   roboczym (patrz [Katalog roboczy](#katalog-roboczy)) i źródło wyszukiwania w internecie (patrz
   [Czat](#czat)):

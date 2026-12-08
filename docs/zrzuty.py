@@ -110,7 +110,8 @@ if z_czatem and not tylko_katalog:
         if "gemma4" in (c.itemData(i) or "") and "localhost" in (c.itemData(i) or ""):
             c.setCurrentIndex(i); break
     print("   model:", c.currentText())
-    w.btn_czat_internet.setChecked(True)
+    # WHY: od 1.5.0 przełączniki "Dostęp w tej rozmowie" zamiast ikon pod polem pytania
+    w._przelacz_szukanie_w_internecie(True)
     pytanie = {"pl": "Jakie są nowości w najnowszej wersji Ollamy? Odpowiedz krótko, w kilku punktach.",
                "en": "What's new in the latest Ollama release? Keep it short, a few bullet points."}[jezyk]
     w.pole_czat.setPlainText(pytanie); w.wyslij_czat()
@@ -122,7 +123,7 @@ if z_czatem and not tylko_katalog:
     w.widok_czatu.verticalScrollBar().setValue(0); czekaj(300)
     print("   serwer www:", w.serwer_www.dziala, "przycisk:", w.btn_czat_www.isVisible())
     zrzut(w, "czat")
-    w.btn_czat_internet.setChecked(False)
+    w._przelacz_szukanie_w_internecie(False)
 
 if z_mcp and not tylko_katalog:
     zgody_mcp = []
@@ -142,8 +143,8 @@ if z_mcp and not tylko_katalog:
     for i in range(c.count()):
         if "gemma4" in (c.itemData(i) or "") and "localhost" in (c.itemData(i) or ""):
             c.setCurrentIndex(i); break
-    w.btn_czat_internet.setChecked(False)
-    w.btn_czat_mcp.setChecked(True)
+    w._przelacz_szukanie_w_internecie(False)
+    w._przelacz_mcp(True)
     pytanie = {"pl": "Narysuj w ArchFlow diagram mojego domowego AI: przeglądarka i telefon łączą się z LamaDeck, "
                      "a LamaDeck z Ollamą na dwóch komputerach.",
                "en": "Draw a diagram of my home AI in ArchFlow: a browser and a phone connect to LamaDeck, "
@@ -157,7 +158,7 @@ if z_mcp and not tylko_katalog:
           [(k["nazwa"], k["stan"]) for k in w._czat[-1].get("narzedzia", [])]))
     pasek = w.widok_czatu.verticalScrollBar(); pasek.setValue(pasek.maximum()); czekaj(300)
     zrzut(w, "mcp")
-    w.btn_czat_mcp.setChecked(False)
+    w._przelacz_mcp(False)
 
 if z_katalogiem:
     import shutil
@@ -176,6 +177,10 @@ if z_katalogiem:
             self.grab().save(str(wyjscie / "zapis.png")); print("   ", "zapis")
         zgody.append(1); self.wybor = "raz"; self.hide()
     om.DialogZmianyPliku.exec = _zgoda
+    # WHY: konsola (1.5) - polecenia spoza listy "bez pytania" zatwierdzane jak przyciskiem "Uruchom polecenie"
+    def _polecenie(self):
+        self.wybor = "raz"; return om.QDialog.DialogCode.Accepted
+    om.DialogPolecenia.exec = _polecenie
     w._przejdz("czat"); czekaj(1500)
     w.nowa_rozmowa()
     c = w.combo_czat_model
@@ -186,10 +191,13 @@ if z_katalogiem:
     for i in range(c.count()):
         if "gemma4" in (c.itemData(i) or "") and "localhost" in (c.itemData(i) or ""):
             c.setCurrentIndex(i); break
-    w.btn_czat_internet.setChecked(False)
+    w._przelacz_szukanie_w_internecie(False)
     w._ustaw_katalog_roboczy(str(projekt))
-    pytanie = {"pl": "Dodaj do index.html przycisk, który po kliknięciu zmienia kolor tła na losowy.",
-               "en": "Add a button to index.html that changes the background to a random colour when clicked."}[jezyk]
+    w._przelacz_konsole(True)   # WHY: zrzut pokazuje też krok z konsoli; pamięć projektu jest domyślnie włączona
+    pytanie = {"pl": "Dodaj do index.html przycisk, który po kliknięciu zmienia kolor tła na losowy. "
+                     "Potem sprawdź poleceniem grep, czy przycisk jest w pliku.",
+               "en": "Add a button to index.html that changes the background to a random colour when clicked. "
+                     "Then check with grep that the button is in the file."}[jezyk]
     w.pole_czat.setPlainText(pytanie); w.wyslij_czat()
     start = time.time()
     while w._czat_worker is not None and time.time() - start < 900:
@@ -197,12 +205,19 @@ if z_katalogiem:
     czekaj(1500)
     print("   katalog: %.0f s, kroki: %s, zgód: %d" % (time.time() - start,
           [(k["nazwa"], k["stan"]) for k in w._czat[-1].get("narzedzia", [])], len(zgody)))
+    # WHAT: wynik polecenia rozwinięty w rozmowie ("▾ zwiń wynik") - widać, co zwróciła konsola
+    for krok in w._czat[-1].get("narzedzia", []):
+        if krok.get("nazwa") == "run_command":
+            w.widok_czatu._rozwiniete.add(id(krok))
+    w._pokaz_czat(); czekaj(500)
     pasek = w.widok_czatu.verticalScrollBar(); pasek.setValue(pasek.maximum()); czekaj(300)
     zrzut(w, "katalog")
-    # WHAT: podgląd zapisanego pliku obok rozmowy (widok "Strona", gdy jest QtWebEngine)
-    w._otworz_podglad("index.html"); czekaj(3500)
+    # WHAT: podgląd zapisanego pliku obok rozmowy - od 1.5 otwiera się jako Kod, strona po kliknięciu "Strona"
+    w._otworz_podglad("index.html"); czekaj(800)
+    w._tryb_podgladu("strona"); czekaj(3500)
     zrzut(w, "podglad")
     w._zamknij_podglad()
+    w._przelacz_konsole(False)
     w._ustaw_katalog_roboczy(None)
     shutil.rmtree(projekt.parent, ignore_errors=True)
 

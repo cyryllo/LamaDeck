@@ -650,6 +650,14 @@ QFrame#card QWidget#fileFolderBar { background: transparent; }
 /* Pamięć projektu (AGENTS.md) pod przełącznikiem - jedna drobna linia i mały przycisk "Podsumuj"
  * w kolorze przełączników dostępu, półprzezroczysty (makieta zatwierdzona przez użytkownika 2026-12-08) */
 QFrame#card QWidget#memoryRow { background: transparent; }
+/* Pasek "Dostępna nowa wersja" na kartach Ollamy i routera (sprawdzanie raz na dobę, od 1.5.1) */
+QFrame#card QFrame#updateNotice { background: rgba(240, 180, 83, 0.10); border: 1px solid rgba(240, 180, 83, 0.40); border-radius: 8px; }
+QFrame#card QFrame#updateNotice QLabel#updateText { color: #f0d29a; font-size: 9pt; }
+QPushButton#updateButton {
+    min-height: 24px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid rgba(240, 180, 83, 0.55); background: rgba(240, 180, 83, 0.20); color: #f0b453; font-weight: 600;
+}
+QPushButton#updateButton:hover { background: rgba(240, 180, 83, 0.30); }
 QFrame#card QLabel#memoryInfo { color: #8a929c; font-size: 8.5pt; }
 QPushButton#memoryButton {
     min-height: 18px; max-height: 18px; padding: 0 7px; border-radius: 9px;

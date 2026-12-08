@@ -299,7 +299,9 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 - Język interfejsu — polski, angielski, niemiecki, hiszpański, francuski, portugalski, włoski;
   zmiana od razu, zapamiętana między uruchomieniami
 - Autostart usług w jednym miejscu: Ollama razem z systemem, router po zalogowaniu
-- Wersje i sprawdzanie aktualizacji Ollamy, LiteLLM i SearXNG na żądanie
+- Wersje i sprawdzanie aktualizacji Ollamy, LiteLLM i SearXNG — na żądanie, a dla Ollamy i LiteLLM
+  także raz dziennie w tle (pasek **Aktualizuj** na karcie Panelu głównego, także dla wersji zdalnych
+  hostów: nowe modele często wymagają nowszej Ollamy)
 - **Open WebUI ze starszej wersji** (do 1.3 program go instalował): przycisk „Odinstaluj...” —
   najpierw proponuje kopię zapasową danych (konta, rozmowy, pliki) w pliku ZIP, potem zatrzymuje
   go i usuwa usługę oraz sam program. Nic nie znika bez pytania

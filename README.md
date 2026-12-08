@@ -303,7 +303,9 @@ fonts are bundled, so it looks the same everywhere).
 - Interface language — Polish, English, German, Spanish, French, Portuguese, Italian; switches
   instantly, remembered between runs
 - Autostart of the services in one place: Ollama with the system, the router after login
-- Versions and on-demand update checks for Ollama, LiteLLM and SearXNG
+- Versions and update checks for Ollama, LiteLLM and SearXNG — on demand, and once a day in the
+  background for Ollama and LiteLLM (an **Update** bar on the Dashboard card, also for remote hosts'
+  versions: new models often need a newer Ollama)
 - **Open WebUI from an older version** (1.3 and earlier installed it): an "Uninstall..." button —
   offers a ZIP backup of its data (accounts, chats, files) first, then stops it and removes its
   service and the program. Nothing is deleted without asking

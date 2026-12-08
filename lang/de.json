@@ -936,5 +936,10 @@
   "Usuń...": "Löschen...",
   "Zmieniono nazwę: {stara} -> {nowa}": "Umbenannt: {stara} -> {nowa}",
   "Zmień nazwę...": "Umbenennen...",
-  "{nazwa} już jest w tym folderze.": "{nazwa} gibt es in diesem Ordner schon."
+  "{nazwa} już jest w tym folderze.": "{nazwa} gibt es in diesem Ordner schon.",
+  " · dostępna {najnowsza}": " · {najnowsza} verfügbar",
+  "Aktualizuj": "Aktualisieren",
+  "Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).": "Neue Version verfügbar: {nazwa} {najnowsza} (installiert: {lokalna}).",
+  "Nowe modele często wymagają nowszej Ollamy.": "Neue Modelle brauchen oft eine neuere Ollama.",
+  "{wersja} · dostępna {najnowsza}": "{wersja} · {najnowsza} verfügbar"
 }

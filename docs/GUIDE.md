@@ -534,7 +534,11 @@ log in again).
 - **Autostart** — Ollama with the system, the router after login.
 - **System tray icon** and **Start the program after login** — see [System tray](#system-tray).
 - **Versions and updates** — **Check for updates** for Ollama, LiteLLM and SearXNG. Nothing updates
-  by itself.
+  by itself. Once a day LiteLLM and Ollama are also checked in the background: a new version shows as
+  "· 0.40.22 available" here, as an amber bar with **Update** on the Ollama / Router LiteLLM card of
+  the Dashboard (new models often need a newer Ollama), next to each host's version on **Ollama
+  hosts** (remote ones too — update those on their own computer), in the Log and as one desktop
+  notification per version.
 - **Chat** — the model for searching large files, the default write permission in the working
   folder (see [Working folder](#working-folder)) and the web search source (see [Chat](#chat)):
 

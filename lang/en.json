@@ -936,5 +936,10 @@
   "Usuń...": "Delete...",
   "Zmieniono nazwę: {stara} -> {nowa}": "Renamed: {stara} -> {nowa}",
   "Zmień nazwę...": "Rename...",
-  "{nazwa} już jest w tym folderze.": "{nazwa} already exists in this folder."
+  "{nazwa} już jest w tym folderze.": "{nazwa} already exists in this folder.",
+  " · dostępna {najnowsza}": " · {najnowsza} available",
+  "Aktualizuj": "Update",
+  "Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).": "New version available: {nazwa} {najnowsza} (you have {lokalna}).",
+  "Nowe modele często wymagają nowszej Ollamy.": "New models often need a newer Ollama.",
+  "{wersja} · dostępna {najnowsza}": "{wersja} · {najnowsza} available"
 }

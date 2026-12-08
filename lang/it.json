@@ -936,5 +936,10 @@
   "Usuń...": "Elimina...",
   "Zmieniono nazwę: {stara} -> {nowa}": "Rinominato: {stara} -> {nowa}",
   "Zmień nazwę...": "Rinomina...",
-  "{nazwa} już jest w tym folderze.": "{nazwa} esiste già in questa cartella."
+  "{nazwa} już jest w tym folderze.": "{nazwa} esiste già in questa cartella.",
+  " · dostępna {najnowsza}": " · disponibile {najnowsza}",
+  "Aktualizuj": "Aggiorna",
+  "Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).": "Nuova versione disponibile: {nazwa} {najnowsza} (hai {lokalna}).",
+  "Nowe modele często wymagają nowszej Ollamy.": "I nuovi modelli spesso richiedono una Ollama più recente.",
+  "{wersja} · dostępna {najnowsza}": "{wersja} · disponibile {najnowsza}"
 }

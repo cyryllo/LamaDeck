@@ -936,5 +936,10 @@
   "Usuń...": "Eliminar...",
   "Zmieniono nazwę: {stara} -> {nowa}": "Renomeado: {stara} -> {nowa}",
   "Zmień nazwę...": "Mudar o nome...",
-  "{nazwa} już jest w tym folderze.": "{nazwa} já existe nesta pasta."
+  "{nazwa} już jest w tym folderze.": "{nazwa} já existe nesta pasta.",
+  " · dostępna {najnowsza}": " · {najnowsza} disponível",
+  "Aktualizuj": "Atualizar",
+  "Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).": "Nova versão disponível: {nazwa} {najnowsza} (tem {lokalna}).",
+  "Nowe modele często wymagają nowszej Ollamy.": "Os modelos novos precisam muitas vezes de uma Ollama mais recente.",
+  "{wersja} · dostępna {najnowsza}": "{wersja} · {najnowsza} disponível"
 }

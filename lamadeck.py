@@ -1266,6 +1266,48 @@ def litellm_wersja_najnowsza():
     return r.json().get("info", {}).get("version") or None
 
 
+# WHAT: automatyczne sprawdzanie nowych wersji Ollamy i LiteLLM - raz na dobę, w tle.
+# WHY:  nowe modele często wymagają nowszej Ollamy (stara wersja nie wczyta modelu), a ręczne
+#       "Sprawdź aktualizacje" w Ustawieniach łatwo przeoczyć (prośba użytkownika 2026-12-08).
+#       Tylko odczyt numerów wersji (GitHub, PyPI) - bez samoczynnej instalacji.
+_DOBA_S = 24 * 3600
+_PROGRAMY_AKTUALIZACJI = {"ollama": ("Ollama", "aktualizacja_ollamy"), "litellm": ("LiteLLM", "aktualizacja_litellm")}
+
+
+def aktualizacje_zapamietane():
+    # WHAT: wynik ostatniego sprawdzenia: {"sprawdzono": czas, "ollama": {"lokalna", "najnowsza"}, "litellm": {...}}.
+    try:
+        dane = json.loads(_ustawienia().value("aktualizacje/wynik", "{}") or "{}")
+    except ValueError:
+        dane = {}
+    return dane if isinstance(dane, dict) else {}
+
+
+def sprawdz_nowe_wersje():
+    # WHAT: wersje zainstalowane i najnowsze (Ollama: GitHub, LiteLLM: PyPI); niezainstalowany = pominięty.
+    # WHY:  błąd sieci jednego źródła nie psuje drugiego - zostaje wtedy poprzedni zapamiętany wynik.
+    poprzedni = aktualizacje_zapamietane()
+    wynik = {"sprawdzono": time.time()}
+    for klucz, lokalna_f, najnowsza_f in (("ollama", ollama_wersja_lokalna, ollama_wersja_najnowsza),
+                                          ("litellm", litellm_wersja_lokalna, litellm_wersja_najnowsza)):
+        lokalna = lokalna_f()
+        if not lokalna:
+            continue
+        try:
+            najnowsza = najnowsza_f()
+        except (requests.RequestException, ValueError):
+            najnowsza = (poprzedni.get(klucz) or {}).get("najnowsza")
+        if najnowsza:
+            wynik[klucz] = {"lokalna": lokalna, "najnowsza": najnowsza}
+    _ustawienia().setValue("aktualizacje/wynik", json.dumps(wynik))
+    return wynik
+
+
+def nowsza_wersja(najnowsza, lokalna):
+    # WHAT: True, gdy najnowsza > lokalna (obie znane).
+    return bool(najnowsza and lokalna) and _rozbij_wersje(najnowsza) > _rozbij_wersje(lokalna)
+
+
 def litellm_aktualizuj():
     # WHAT: aktualizuje LiteLLM do najnowszej wersji przez 'uv tool upgrade'.
     # WHY:  'uv tool upgrade' pamięta oryginalne opcje instalacji (m.in. extra
@@ -3558,6 +3600,9 @@ class CzatWorker(WatekTla):
                     return
             if self._model_w_pamieci() is False:
                 self.ladowanie.emit()
+            if self._www_narzedzie:
+                # WHY: tylko na czas tej odpowiedzi - nie trafia do zapisu rozmowy (jak polecenia katalogu i MCP)
+                self.wiadomosci = [{"role": "system", "content": polecenie_wyszukiwania()}] + self.wiadomosci
             if self._mcp and self._mcp["instrukcje"]:
                 # WHY: instrukcje serwerów tylko na czas tej odpowiedzi - nie trafiają do zapisu rozmowy
                 self.wiadomosci = [{"role": "system", "content": polecenie_mcp(self._mcp["instrukcje"])}] + self.wiadomosci
@@ -4170,10 +4215,11 @@ _MAKS_ZAPYTAN_WWW = 3
 #       narzędzi dalej dostają wyszukiwanie przed odpowiedzią, ale mogą odpowiedzieć "nie trzeba szukać".
 NARZEDZIE_WWW = {"type": "function", "function": {
     "name": "web_search",
-    "description": "Search the web and read the best matching pages. Use it ONLY when the answer needs current or "
-                   "specific information you don't reliably know (news, versions, prices, documentation, facts about "
-                   "recent events). Don't use it for general knowledge, coding help, or questions about the "
-                   "conversation or the user's files. Returns numbered results - cite them as [1], [2] in the answer.",
+    "description": "Search the web and read the best matching pages. Use it whenever the answer depends on current "
+                   "or specific information: news, the latest versions or releases, prices, documentation, recent "
+                   "events, anything that may have changed since your training. Don't use it for timeless general "
+                   "knowledge, coding help, or questions about the conversation or the user's files. Returns numbered "
+                   "results - cite them as [1], [2] in the answer.",
     "parameters": {"type": "object", "required": ["query"], "properties": {
         "query": {"type": "string", "description": "A short, specific search query (keywords, names, versions)"},
     }}}}
@@ -4182,6 +4228,19 @@ _ZNAKOW_ZE_STRONY = 30000
 _FRAGMENTOW_WWW = 8
 _ZNAKOW_BEZ_EMBEDDINGOW = 2500
 _MAKS_BOK_OBRAZU = 2048                 # WHY: modele i tak zmniejszają obraz - nie wysyłamy zbędnych MB
+
+
+def polecenie_wyszukiwania():
+    # WHAT: wiadomość systemowa, gdy model ma narzędzie web_search (przełącznik "Internet").
+    # WHY:  model nie zna dzisiejszej daty i uważa swoją wiedzę za aktualną - na "co nowego w najnowszej
+    #       Ollamie?" gemma4 odpowiedziała z pamięci (Llama 3, v0.3.x) bez szukania (zrzuty 2026-12-08).
+    #       Data + wyraźna zasada: rzeczy, które mogły się zmienić, najpierw sprawdź w internecie.
+    return (f"Today's date: {time.strftime('%Y-%m-%d')}. Your training data is older than that, so your own "
+            "knowledge of anything recent may be outdated. You have the web_search tool: when the question is about "
+            "news, the latest version or release of something, prices, current documentation, recent events or "
+            "anything that may have changed since your training, call web_search FIRST and answer from the results, "
+            "citing them as [1], [2]. Answer from your own knowledge only for timeless knowledge, coding help or the "
+            "user's files. If unsure whether something changed, search.")
 
 
 def _obraz_do_wyslania(obraz, nazwa):
@@ -9692,6 +9751,7 @@ class MainWindow(QMainWindow):
         self._watki = {}                # WHY: rodzaj zadania -> wątek; jedno zadanie danego rodzaju naraz
         self._ustawienia_wczytane = False
         self._wersje = {}
+        self._aktualizacje = aktualizacje_zapamietane()   # WHY: wynik z poprzedniego sprawdzenia - od razu po starcie
         self._ostatnie_zasoby = None    # WHY: ostatnia próbka zasobów - pokazuje ją też okienko zasobnika
         self.zasobnik = None            # WHY: ikona w zasobniku (QSystemTrayIcon), gdy włączona w Ustawieniach
         self.okno_zasobnika = None
@@ -9736,9 +9796,16 @@ class MainWindow(QMainWindow):
         self.timer_zasobow = QTimer(self)
         self.timer_zasobow.timeout.connect(self._tyk_zasobow)
         self.timer_zasobow.start(2000)
+        # WHAT: nowe wersje Ollamy i LiteLLM - raz na dobę (zegar co godzinę sprawdza, czy minęła doba;
+        #       pierwszy raz chwilę po starcie, żeby nie spowalniać otwierania okna)
+        self.timer_aktualizacji = QTimer(self)
+        self.timer_aktualizacji.timeout.connect(self._auto_aktualizacje)
+        self.timer_aktualizacji.start(3600 * 1000)
+        QTimer.singleShot(20000, self._auto_aktualizacje)
         self.odswiez()
         self.odswiez_hosty()
         self.odswiez_modele()
+        self._pokaz_aktualizacje()
         self.odswiez_dziennik()
 
     # --- Budowa okna ---------------------------------------------------------
@@ -10202,6 +10269,8 @@ class MainWindow(QMainWindow):
     def _karta_panel_ollama(self):
         karta, uk = self._karta()
         (self.lbl_ol_podtytul, self.pill_ol, self.sw_ol, self.btn_ol_instaluj) = self._naglowek_karty(uk, "Ollama")
+        self._ramki_aktualizacji = getattr(self, "_ramki_aktualizacji", {})
+        uk.addWidget(self._ramka_aktualizacji("ollama", self.sprawdz_aktualizacje_ollamy))
         self.sw_ol.clicked.connect(self.przelacz_ollame)
         self.btn_ol_instaluj.clicked.connect(self.zainstaluj_ollame)
         self.ramka_hostow_panel = QFrame()
@@ -10237,6 +10306,7 @@ class MainWindow(QMainWindow):
             uk, _("Router LiteLLM"), podtytul_mono=True)
         port = urlparse(LITELLM_URL).port or 4000
         self.lbl_ll_podtytul.setText(_("localhost:{port} · zgodny z OpenAI API").format(port=port))
+        uk.addWidget(self._ramka_aktualizacji("litellm", self.sprawdz_aktualizacje_litellm))
         self.sw_ll.clicked.connect(self.przelacz_litellm)
         self.btn_ll_instaluj.clicked.connect(self.zainstaluj_litellm)
         self._trasy_panel = QGridLayout()
@@ -10260,6 +10330,83 @@ class MainWindow(QMainWindow):
         self._odswiez_panel_routera()
         return karta
 
+
+    def _ramka_aktualizacji(self, klucz, slot):
+        # WHAT: pasek "Dostępna nowa wersja" na karcie usługi + "Aktualizuj" (to samo co w Ustawieniach).
+        ramka = QFrame()
+        ramka.setObjectName("updateNotice")
+        h = QHBoxLayout(ramka)
+        h.setContentsMargins(10, 6, 6, 6)
+        h.setSpacing(8)
+        lbl = _etykieta("", "muted")
+        lbl.setObjectName("updateText")
+        lbl.setWordWrap(True)
+        h.addWidget(lbl, 1)
+        btn = QPushButton(_("Aktualizuj"))
+        btn.setObjectName("updateButton")
+        btn.clicked.connect(slot)
+        h.addWidget(btn, alignment=Qt.AlignmentFlag.AlignVCenter)
+        ramka.hide()
+        self._ramki_aktualizacji = getattr(self, "_ramki_aktualizacji", {})
+        self._ramki_aktualizacji[klucz] = (ramka, lbl)
+        return ramka
+
+    def _wersja_lokalna_programu(self, klucz):
+        # WHAT: obecna wersja zainstalowana - najświeższa, jaką program zna.
+        # WHY:  Ollama: wersja z hosta "ten komputer" odświeżana co 10 s - po aktualizacji pasek znika sam
+        if klucz == "ollama":
+            for adres, stan in self._hosty_stan.items():
+                if _adres_lokalny(adres) and stan and stan.get("wersja"):
+                    return stan["wersja"]
+        rodzaj = _PROGRAMY_AKTUALIZACJI[klucz][1]
+        return self._wersje.get(rodzaj) or (self._aktualizacje.get(klucz) or {}).get("lokalna")
+
+    def _dostepna_aktualizacja(self, klucz):
+        # WHAT: najnowsza wersja, gdy jest nowsza od zainstalowanej; inaczej None.
+        najnowsza = (self._aktualizacje.get(klucz) or {}).get("najnowsza")
+        return najnowsza if nowsza_wersja(najnowsza, self._wersja_lokalna_programu(klucz)) else None
+
+    def _pokaz_aktualizacje(self):
+        # WHAT: paski na kartach panelu i dopiski w Ustawieniach - z ostatniego sprawdzenia.
+        for klucz, (ramka, lbl) in getattr(self, "_ramki_aktualizacji", {}).items():
+            najnowsza = self._dostepna_aktualizacja(klucz)
+            ramka.setVisible(bool(najnowsza))
+            if najnowsza:
+                nazwa = _PROGRAMY_AKTUALIZACJI[klucz][0]
+                tekst = _("Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).").format(
+                    nazwa=nazwa, najnowsza=najnowsza, lokalna=self._wersja_lokalna_programu(klucz))
+                if klucz == "ollama":
+                    tekst += " " + _("Nowe modele często wymagają nowszej Ollamy.")
+                lbl.setText(tekst)
+        self._pokaz_wersje(bez_aktualizacji=True)
+
+    def _auto_aktualizacje(self, wymus=False):
+        # WHAT: raz na dobę w tle: najnowsze wersje Ollamy i LiteLLM; nowe = pasek, wpis w dzienniku,
+        #       jedno powiadomienie na każdą nową wersję.
+        if not wymus and time.time() - float(self._aktualizacje.get("sprawdzono") or 0) < _DOBA_S:
+            return
+        if self._w_toku("auto_aktualizacje"):
+            return
+        worker = FunkcjaWorker(sprawdz_nowe_wersje)
+
+        def _po(sukces, wynik):
+            if not sukces:
+                return  # WHY: brak sieci - spróbujemy za godzinę (czas sprawdzenia się nie zmienił)
+            self._aktualizacje = wynik
+            self._pokaz_aktualizacje()
+            zgloszone = _ustawienia().value("aktualizacje/zgloszone", "", type=str).split(",")
+            for klucz, (nazwa, _rodzaj) in _PROGRAMY_AKTUALIZACJI.items():
+                najnowsza = self._dostepna_aktualizacja(klucz)
+                if not najnowsza or f"{klucz}={najnowsza}" in zgloszone:
+                    continue
+                tekst = _("Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).").format(
+                    nazwa=nazwa, najnowsza=najnowsza, lokalna=self._wersja_lokalna_programu(klucz))
+                self.wpis_log(tekst, "UWAGA")
+                powiadomienie_systemowe(_("Aktualizacja: {nazwa}").format(nazwa=nazwa), tekst, self.zasobnik)
+                zgloszone.append(f"{klucz}={najnowsza}")
+            _ustawienia().setValue("aktualizacje/zgloszone", ",".join(z for z in zgloszone if z)[-500:])
+
+        self._uruchom_watek("auto_aktualizacje", worker, worker.zakonczono, _po)
 
     def _karta_panel_zasoby(self):
         karta, uk = self._karta()
@@ -10755,7 +10902,10 @@ class MainWindow(QMainWindow):
         # WHY: adres bez "http://", jak w makiecie - krócej, a i tak jednoznacznie
         adres_krotki = urlparse(adres).netloc or adres
         wersja = stan["wersja"] if stan and stan["wersja"] else "?"
-        self.lbl_host_adres.setText(f"{adres_krotki} · Ollama {wersja}")
+        # WHY: także zdalne hosty - nowy model nie wczyta się na starej Ollamie (aktualizacja na tamtym komputerze)
+        najnowsza = (self._aktualizacje.get("ollama") or {}).get("najnowsza")
+        nowsza = _(" · dostępna {najnowsza}").format(najnowsza=najnowsza) if nowsza_wersja(najnowsza, wersja if wersja != "?" else None) else ""
+        self.lbl_host_adres.setText(f"{adres_krotki} · Ollama {wersja}{nowsza}")
 
         self.btn_host_restart.setEnabled(lokalny)
         self.btn_host_dziennik.setEnabled(lokalny)
@@ -10913,6 +11063,7 @@ class MainWindow(QMainWindow):
                 karta.ustaw_stan(stan)
         self._pokaz_szczegoly_hosta()
         self._odswiez_panel_hostow()
+        self._pokaz_aktualizacje()   # WHY: wersja Ollamy tego komputera mogła się zmienić (po aktualizacji)
         self._odswiez_schemat()
         self._odswiez_zasobnik()
 
@@ -14345,7 +14496,12 @@ class MainWindow(QMainWindow):
             przycisk.setEnabled(True)
             if wynik["lokalna"]:
                 self._wersje[rodzaj] = wynik["lokalna"]
-                self._pokaz_wersje()
+            # WHY: ręczne sprawdzenie odświeża też pasek na panelu (ten sam zapamiętany wynik co raz na dobę)
+            klucz = next((k for k, (_n, r) in _PROGRAMY_AKTUALIZACJI.items() if r == rodzaj), None)
+            if klucz and wynik["lokalna"] and wynik["najnowsza"]:
+                self._aktualizacje[klucz] = {"lokalna": wynik["lokalna"], "najnowsza": wynik["najnowsza"]}
+                _ustawienia().setValue("aktualizacje/wynik", json.dumps(self._aktualizacje))
+            self._pokaz_wersje()
             if wynik["blad"]:
                 self.wpis_log(_("Nie udało się sprawdzić aktualizacji: {nazwa} - {blad}").format(
                     nazwa=nazwa, blad=wynik["blad"]))
@@ -14360,7 +14516,9 @@ class MainWindow(QMainWindow):
                     nazwa=nazwa, najnowsza=wynik["najnowsza"], lokalna=wynik["lokalna"], opis=opis_aktualizacji))
             if odp == QMessageBox.StandardButton.Yes:
                 self.wpis_log(_("Aktualizuję: {nazwa} - to może potrwać kilka minut...").format(nazwa=nazwa))
-                self._watki[rodzaj] = self._uruchom_akcje(aktualizuj, _("Aktualizacja: {nazwa}").format(nazwa=nazwa), powiadom=True)
+                # WHY: po aktualizacji nowa wersja lokalna - pasek "dostępna nowa wersja" znika
+                self._watki[rodzaj] = self._uruchom_akcje(aktualizuj, _("Aktualizacja: {nazwa}").format(nazwa=nazwa),
+                                                          po=lambda _ok: self.odswiez_wersje(), powiadom=True)
 
         self._uruchom_watek(rodzaj, worker, worker.wynik, _po)
 
@@ -14856,9 +15014,16 @@ class MainWindow(QMainWindow):
 
         self._uruchom_watek("wersje", worker, worker.zakonczono, _po)
 
-    def _pokaz_wersje(self):
+    def _pokaz_wersje(self, bez_aktualizacji=False):
+        klucze = {rodzaj: klucz for klucz, (_n, rodzaj) in _PROGRAMY_AKTUALIZACJI.items()}
         for rodzaj, lbl in getattr(self, "_lbl_wersji", {}).items():
-            lbl.setText(self._wersje.get(rodzaj, ""))
+            tekst = self._wersje.get(rodzaj, "")
+            najnowsza = self._dostepna_aktualizacja(klucze[rodzaj]) if rodzaj in klucze else None
+            if najnowsza:
+                tekst = _("{wersja} · dostępna {najnowsza}").format(wersja=tekst or "?", najnowsza=najnowsza)
+            lbl.setText(tekst)
+        if not bez_aktualizacji:
+            self._pokaz_aktualizacje()
 
     def _odswiez_ustawienia(self, stan):
         # WHAT: przełączniki autostartu przy każdym odświeżeniu; pola zmiennych

@@ -936,5 +936,10 @@
   "Usuń...": "Supprimer...",
   "Zmieniono nazwę: {stara} -> {nowa}": "Renommé : {stara} -> {nowa}",
   "Zmień nazwę...": "Renommer...",
-  "{nazwa} już jest w tym folderze.": "{nazwa} existe déjà dans ce dossier."
+  "{nazwa} już jest w tym folderze.": "{nazwa} existe déjà dans ce dossier.",
+  " · dostępna {najnowsza}": " · {najnowsza} disponible",
+  "Aktualizuj": "Mettre à jour",
+  "Dostępna nowa wersja: {nazwa} {najnowsza} (masz {lokalna}).": "Nouvelle version disponible : {nazwa} {najnowsza} (vous avez {lokalna}).",
+  "Nowe modele często wymagają nowszej Ollamy.": "Les nouveaux modèles demandent souvent une Ollama plus récente.",
+  "{wersja} · dostępna {najnowsza}": "{wersja} · {najnowsza} disponible"
 }
