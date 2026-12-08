@@ -26,6 +26,9 @@ QWidget {
     font-size: 10pt;
 }
 QMainWindow, QWidget#central, QDialog { background: #1b1e22; }
+/* Uchwyt zmiany rozmiaru (róg okna wyboru pliku Qt) - z tłem z reguły QWidget był ciemnym
+ * kwadracikiem zachodzącym na przycisk "Anuluj" (zgłoszenie użytkownika 2026-12-08). */
+QSizeGrip { background: transparent; }
 QToolTip {
     background: #262a30;
     color: #e8eaed;
@@ -72,25 +75,28 @@ QLabel#brandName { font-size: 11pt; font-weight: 700; }
 QLabel#brandVersion { font-size: 8pt; color: #a3abb5; }
 /* Link do repozytorium na dole paska - przycisk, bo koloru linku w QLabel
  * nie da się ustawić z QSS (bierze go z palety systemu) */
+/* WHY: lewy margines 27 px = ikona w tej samej kolumnie co ikony "Ustawienia"/"Dziennik" (lista: padding 12 + 12) */
 QPushButton#sidebarLink {
-    min-height: 0;
-    padding: 10px 8px 0 20px;
+    padding: 0 8px 0 27px;
+    min-height: 34px;
+    max-height: 34px;
     border: none;
     background: transparent;
     color: #a3abb5;
-    font-size: 8pt;
-    font-weight: 400;
+    font-size: 9.5pt;
+    font-weight: 600;
     text-align: left;
 }
 QPushButton#sidebarLink:hover { background: transparent; color: #3daee9; }
 /* Link wsparcia "Postaw mi kawę" nad linkiem do repozytorium - kolory buycoffee.to */
 QPushButton#sidebarCoffee {
-    min-height: 0;
-    padding: 8px 8px 0 18px;
+    padding: 0 8px 0 27px;
+    min-height: 34px;
+    max-height: 34px;
     border: none;
     background: transparent;
     color: #f2a33a;
-    font-size: 9pt;
+    font-size: 9.5pt;
     font-weight: 600;
     text-align: left;
 }
@@ -346,12 +352,15 @@ Paleta {
     qproperty-bocznyWybrany: #7cc8f0;
     qproperty-ok: #5fd38d;
     qproperty-kawa: #f2a33a;
+    qproperty-uwaga: #f0b453;
 }
 Przelacznik {
     qproperty-kolorWlaczony: #3daee9;
     qproperty-kolorWylaczony: #444c56;
     qproperty-kolorGalki: #ffffff;
 }
+/* Czat: przełączniki "Dostęp w tej rozmowie" - bursztynowe, odróżniają się od myślenia/rozumowania (od 1.5.0) */
+Przelacznik#accessSwitch { qproperty-kolorWlaczony: #f0b453; }
 Pierscien {
     qproperty-kolorTla: #353b43;
     qproperty-kolorPodpisu: #a3abb5;
@@ -392,7 +401,7 @@ QPushButton#primarySmall {
 QPushButton#small, QPushButton#smallDanger { min-height: 28px; padding: 0 10px; font-size: 9pt; }
 QPushButton#smallDanger { color: #f47c84; border-color: #6b3a3f; }
 QPushButton#smallDanger:hover { background: #3a2326; }
-QPushButton#primary:disabled {
+QPushButton#primary:disabled, QPushButton#primarySmall:disabled {
     background: #2f4a5c; border-color: #2f4a5c; color: #6b8396;
 }
 QPushButton#link {
@@ -407,6 +416,9 @@ QPushButton#chip {
 }
 QPushButton#chip:hover { background: #2f353d; }
 QPushButton#chip:checked { background: #3daee9; color: #0b1a24; border-color: #3daee9; }
+QPushButton#chip[rozmiar="maly"] { min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 9pt; }
+/* Wyłączony chip (np. "Zmiany", gdy model nic nie zmienił) - wyraźnie przygaszony, bez podświetlenia */
+QPushButton#chip:disabled, QPushButton#chip:disabled:hover { background: transparent; color: #5c646e; border-color: #2c3138; }
 
 /* --- Karty panelu głównego --- */
 QFrame#cardRow QFrame#hostRow { background: transparent; border: none; border-bottom: 1px solid #3a4048; border-radius: 0; }
@@ -441,7 +453,7 @@ QFrame#choice QLabel#radioDot { border-radius: 7px; border: 2px solid #6b737d; b
 QFrame#choice QLabel#radioDot[selected="true"] { border: 4px solid #3daee9; background: #ffffff; }
 QFrame#noticeBar { background: #3a3020; border-radius: 10px; }
 QFrame#noticeBar QLabel { background: transparent; color: #f0d29a; }
-QLineEdit#monoField { font-family: "JetBrains Mono"; font-size: 9.5pt; }
+QLineEdit#monoField, QPlainTextEdit#monoField { font-family: "JetBrains Mono"; font-size: 9.5pt; }
 QLineEdit:read-only { border-color: #3a4048; }
 
 /* --- Modele: kafelki, wyniki, pobieranie --- */
@@ -592,7 +604,7 @@ QFrame#card QFrame#ragMissing { background: transparent; }
 QFrame#card QFrame#searchPanel { background: transparent; }
 /* Lista zapisanych rozmów (ekran Czat, lewa karta) - wpis = tytuł + data/model */
 QListWidget#chatList { background: transparent; border: none; }
-QListWidget#chatList::item { padding: 8px 10px; margin-bottom: 2px; border-radius: 8px; color: #c9cfd6; }
+QListWidget#chatList::item { padding: 5px 8px; margin-bottom: 1px; border-radius: 6px; color: #c9cfd6; font-size: 9.5pt; }
 QListWidget#chatList::item:hover { background: #2a2f36; }
 QListWidget#chatList::item:selected { background: #1d3a4f; color: #e8eaed; }
 /* Ekran Czat - pasek zajętości okna kontekstu (QProgressBar#meter) i podpowiedź pod nim */
@@ -617,3 +629,48 @@ KodQR {
     qproperty-kolorTla: #ffffff;
     qproperty-kolorModulu: #111111;
 }
+
+/* --- Czat: "Dostęp w tej rozmowie" - wybrany katalog roboczy pod przełącznikiem (od 1.5.0) --- */
+QFrame#card QFrame#accessFolder { background: #22262b; border: 1px solid #353b43; border-radius: 8px; }
+QFrame#card QFrame#accessFolder QLabel { background: transparent; }
+QFrame#card QLabel#monoSmall { font-family: "JetBrains Mono"; font-size: 8.5pt; color: #c9cfd6; }
+
+/* --- Czat od 1.5.0: rozmowy w pasku bocznym pod "Czat", drzewo plików w kolumnie --- */
+QFrame#sidebarPanel QWidget#sidebarChats { background: transparent; }
+QFrame#sidebarPanel QLineEdit#sidebarSearch { min-height: 26px; padding: 0 8px; font-size: 9pt; }
+QFrame#sidebarPanel QListWidget#chatList { background: transparent; border: none; outline: 0; }
+QFrame#sidebarPanel QListWidget#chatList::item { padding: 4px 6px; font-size: 9pt; }
+/* WHY: show-decoration-selected 0 - zaznaczenie nie wchodzi na obszar strzałki (był tam "kwadracik" z poświatą) */
+QTreeWidget#fileTree { background: transparent; border: none; outline: 0; color: #c9cfd6; font-size: 9.5pt;
+                       show-decoration-selected: 0; }
+QTreeWidget#fileTree::item { height: 24px; border-radius: 5px; padding-left: 2px; }
+QTreeWidget#fileTree::item:hover { background: #2a2f36; }
+QTreeWidget#fileTree::item:selected { background: #1d3a4f; color: #e8eaed; }
+QFrame#card QWidget#fileFolderBar { background: transparent; }
+/* Pamięć projektu (AGENTS.md) pod przełącznikiem - jedna drobna linia i mały przycisk "Podsumuj"
+ * w kolorze przełączników dostępu, półprzezroczysty (makieta zatwierdzona przez użytkownika 2026-12-08) */
+QFrame#card QWidget#memoryRow { background: transparent; }
+QFrame#card QLabel#memoryInfo { color: #8a929c; font-size: 8.5pt; }
+QPushButton#memoryButton {
+    min-height: 18px; max-height: 18px; padding: 0 7px; border-radius: 9px;
+    border: 1px solid rgba(240, 180, 83, 0.45); background: rgba(240, 180, 83, 0.18);
+    color: #f0b453; font-size: 8pt; font-weight: 600;
+}
+QPushButton#memoryButton:hover { background: rgba(240, 180, 83, 0.28); }
+QPushButton#memoryButton:disabled { border-color: rgba(240, 180, 83, 0.2); background: rgba(240, 180, 83, 0.06); color: #7d6a4a; }
+
+/* --- Czat od 1.5.0: edytor pliku w panelu podglądu --- */
+QPlainTextEdit#codeEditor,
+QFrame#card QStackedWidget > QPlainTextEdit#codeEditor {
+    background: #15181b; border: 1px solid #353b43; border-radius: 8px; color: #d5dadf;
+    font-family: "JetBrains Mono"; font-size: 9.5pt; selection-background-color: #1d3a4f;
+}
+QPlainTextEdit#codeEditor:focus { border-color: #3daee9; }
+EdytorKodu { qproperty-kolorNumerow: #6b737d; qproperty-tloNumerow: #15181b; }
+/* Widok "Obraz" w podglądzie pliku - tło jak edytor. Druga wersja selektora z "QFrame#card QStackedWidget >":
+ * inaczej wygrywa przezroczyste tło stron w karcie (bardziej szczegółowa reguła wyżej) */
+QScrollArea#imagePreview, QFrame#card QStackedWidget > QScrollArea#imagePreview { background: #15181b; border: 1px solid #353b43; border-radius: 8px; }
+QScrollArea#imagePreview > QWidget { background: #15181b; }
+/* Widok "Markdown" w podglądzie pliku (.md) - kolory jak odpowiedzi w czacie */
+QTextBrowser#markdownPreview, QFrame#card QStackedWidget > QTextBrowser#markdownPreview { background: #15181b; border: 1px solid #353b43; border-radius: 8px; color: #e8eaed; padding: 6px 10px; }
+WidokMarkdown { qproperty-kolorLinku: #3daee9; qproperty-tloKodu: #262a30; qproperty-kolorRamki: #444c56; }

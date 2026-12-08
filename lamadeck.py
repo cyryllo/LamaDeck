@@ -17,6 +17,7 @@
 # =============================================================================
 
 import sys
+import signal
 import ipaddress
 import json
 import html
@@ -56,12 +57,13 @@ import requests  # WHY: czytelniejsze od urllib przy strumieniowaniu /api/pull
 
 from PyQt6.QtCore import (
     Qt, QThread, pyqtSignal, pyqtProperty, QTimer, QUrl, QSettings, QSize, QByteArray, QRectF, QPointF, QPoint,
-    QRect, QObject, QEvent, QVariant, QMetaType, QBuffer, QIODevice,
+    QRect, QObject, QEvent, QVariant, QMetaType, QBuffer, QIODevice, QTranslator, QLibraryInfo, QFile,
 )
 from PyQt6.QtGui import (
     QIcon, QDesktopServices, QFontDatabase, QPainter, QColor, QPen, QPainterPath, QFont, QFontMetrics, QPixmap,
     QImage, QBitmap, QRegion, QCursor, QTextCursor, QTextFrameFormat, QTextBlockFormat, QTextCharFormat,
-    QTextDocument, QTextImageFormat, QKeySequence, QShortcut, QTextFormat, QSyntaxHighlighter,
+    QTextDocument, QTextImageFormat, QKeySequence, QShortcut, QTextFormat, QSyntaxHighlighter, QBrush,
+    QImageReader, QTextTable,
 )
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
@@ -71,7 +73,8 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit, QComboBox, QMessageBox, QCheckBox,
     QDialog, QLineEdit, QScrollArea, QListWidgetItem,
     QFrame, QStackedWidget, QGridLayout, QSizePolicy, QAbstractButton, QButtonGroup, QMenu, QFileDialog,
-    QSystemTrayIcon, QTextBrowser, QToolTip, QInputDialog, QSplitter, QSpinBox,
+    QSystemTrayIcon, QTextBrowser, QToolTip, QInputDialog, QSplitter, QSpinBox, QTreeWidget, QTreeWidgetItem,
+    QProxyStyle, QStyle,
 )
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 # WHAT: silnik przeglądarki Qt - podgląd stron (np. gier) z katalogu roboczego w oknie programu.
@@ -194,6 +197,7 @@ _tlumaczenia = {}
 def _wczytaj_jezyk(kod):
     # WHAT: ładuje słownik tłumaczeń danego języka do pamięci (moduł _()).
     global _tlumaczenia
+    _wczytaj_tlumaczenie_qt(kod)
     if kod == JEZYK_ZRODLOWY:
         _tlumaczenia = {}  # WHY: polski to sam kod źródłowy - nie potrzeba pliku
         return
@@ -201,6 +205,28 @@ def _wczytaj_jezyk(kod):
         _tlumaczenia = json.loads((_KATALOG_LANG / f"{kod}.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         _tlumaczenia = {}
+
+
+_TLUMACZ_QT = []  # WHY: zainstalowany QTranslator - trzymamy odwołanie (inaczej Python go usunie)
+
+
+def _wczytaj_tlumaczenie_qt(kod):
+    # WHAT: napisy samego Qt (okno wyboru pliku/katalogu, Tak/Nie w pytaniach) w języku programu.
+    # WHY:  PyQt6 z pip i AppImage nie mają wtyczki KDE, więc zamiast okna KDE pokazuje się wbudowane
+    #       okno Qt - bez tego po angielsku (zgłoszenie użytkownika 2026-12-08: "Katalog roboczy dla
+    #       czatu" z "Look in", "Choose"). Pliki qtbase_*.qm są razem z Qt; portugalski tylko jako pt_BR.
+    #       Bez QApplication (wczytanie języka przed startem okna) - wtedy później woła to main().
+    app = QApplication.instance()
+    if app is None:
+        return
+    for stary in _TLUMACZ_QT:
+        app.removeTranslator(stary)
+    _TLUMACZ_QT.clear()
+    katalog = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    tlumacz = QTranslator()
+    if any(tlumacz.load(nazwa, katalog) for nazwa in (f"qtbase_{kod}", f"qtbase_{kod}_BR")):
+        app.installTranslator(tlumacz)
+        _TLUMACZ_QT.append(tlumacz)
 
 
 def _(tekst):
@@ -3074,7 +3100,7 @@ class CzatWorker(WatekTla):
     zakonczono = pyqtSignal(bool, object)  # (sukces, statystyki z Ollamy albo tekst błędu)
 
     def __init__(self, adres, model, wiadomosci, dokumenty=None, myslenie=None, wyszukiwanie=None,
-                 katalog=None, mcp=False):
+                 katalog=None, mcp=False, konsola=False, internet=False, pamiec=False):
         super().__init__()
         self.adres = adres
         self.model = model
@@ -3088,6 +3114,16 @@ class CzatWorker(WatekTla):
         # WHY: narzędzia z włączonych serwerów MCP - łączymy się dopiero w run() (to sieć / proces)
         self.mcp = mcp
         self._mcp = None                    # WHY: MenedzerMcp.zestaw() tej odpowiedzi
+        # WHY: konsola (run_command) tylko z katalogiem roboczym - to jedyne miejsce, gdzie wolno pisać;
+        #      internet = sieć w piaskownicy (ten sam przełącznik co wyszukiwanie, decyzja użytkownika)
+        self.konsola = bool(konsola and katalog)
+        self.internet = internet
+        self.pamiec = bool(pamiec and katalog)   # WHY: AGENTS.md czytamy w run() - to dysk, nie wątek okna
+        self._proces = None                 # WHY: działające polecenie - "Zatrzymaj" zabija je od razu
+        # WHY: wyszukiwanie jako narzędzie (model z "tools") - źródła ze wszystkich wyszukiwań tej odpowiedzi,
+        #      numerowane po kolei, żeby [n] w odpowiedzi zgadzało się z listą pod nią
+        self._www_narzedzie = bool(wyszukiwanie and wyszukiwanie.get("narzedzie"))
+        self._zrodla_www = []
         self._zgody_mcp = zgody_mcp()
         self._anuluj = False
         self._odpowiedz = None
@@ -3106,12 +3142,15 @@ class CzatWorker(WatekTla):
         self._decyzja.set()  # WHY: wątek czekający na decyzję o zapisie też ma się zakończyć
         if self._odpowiedz is not None:
             przerwij_strumien(self._odpowiedz)
+        if self._proces is not None:
+            zakoncz_proces(self._proces)
 
     def _zapytanie(self):
         dane = {"model": self.model, "messages": self.wiadomosci, "stream": True}
         if self.myslenie is not None:
             dane["think"] = self.myslenie
-        narzedzia = (NARZEDZIA_KATALOGU if self.katalog else []) + (self._mcp["tools"] if self._mcp else [])
+        narzedzia = ((NARZEDZIA_KATALOGU if self.katalog else []) + ([NARZEDZIE_KONSOLI] if self.konsola else [])
+                     + ([NARZEDZIE_WWW] if self._www_narzedzie else []) + (self._mcp["tools"] if self._mcp else []))
         if narzedzia:
             dane["tools"] = narzedzia
         return dane
@@ -3124,10 +3163,14 @@ class CzatWorker(WatekTla):
         cel = self._mcp["mapa"].get(nazwa) if self._mcp else None
         if cel is not None:
             return self._wykonaj_narzedzie_mcp(nazwa, cel, argumenty)
+        if nazwa == "web_search" and self._www_narzedzie:
+            return self._wykonaj_wyszukiwanie(argumenty)  # WHY: działa też bez katalogu roboczego
         if not self.katalog:
             krok = {"nazwa": nazwa, "sciezka": "", "stan": "blad", "info": f"unknown tool '{nazwa}'"}
             self.narzedzie.emit(krok)
             return f"Error: unknown tool '{nazwa}'"
+        if nazwa == "run_command" and self.konsola:
+            return self._wykonaj_polecenie(argumenty)
         krok = {"nazwa": nazwa, "sciezka": argumenty.get("path") or argumenty.get("text") or "", "stan": "ok"}
         try:
             if nazwa == "list_files":
@@ -3162,6 +3205,85 @@ class CzatWorker(WatekTla):
             return f"Error: {e}"
         self.narzedzie.emit(krok)
         return wynik
+
+    def _wykonaj_wyszukiwanie(self, argumenty):
+        # WHAT: web_search - wyszukiwarka, strony, pasujące fragmenty; wynik ponumerowany dla modelu.
+        zapytanie = str(argumenty.get("query") or "").strip()[:200]
+        krok = {"nazwa": "web_search", "sciezka": zapytanie, "stan": "ok"}
+        if not zapytanie:
+            krok.update({"stan": "blad", "info": "empty query"})
+            self.narzedzie.emit(krok)
+            return "Error: empty query"
+        self.etap.emit(_("Szukam w internecie: {zapytania}").format(zapytania=zapytanie))
+        try:
+            wyniki, tresci = self._znajdz_w_internecie(zapytanie, [zapytanie])
+        except Exception as e:
+            krok.update({"stan": "blad", "info": str(e)})
+            self.narzedzie.emit(krok)
+            return f"Error: {e}"
+        finally:
+            self.etap.emit("")
+        if self._anuluj:
+            return "Cancelled by the user."
+        poczatek = len(self._zrodla_www) + 1
+        czesci = [f"Web search results for: {zapytanie} (today is {time.strftime('%Y-%m-%d')}). Cite them as [n]."]
+        for nr, (wynik, tresc) in enumerate(zip(wyniki, tresci), poczatek):
+            czesci.append(f"[{nr}] {wynik['tytul']}\n{wynik['url']}\n```\n{tresc}\n```")
+        self._zrodla_www += [{"tytul": w["tytul"] or _nazwa_strony(w["url"]), "url": w["url"]} for w in wyniki]
+        self.zrodla_www.emit(list(self._zrodla_www))
+        krok["info"] = str(len(wyniki))
+        self.narzedzie.emit(krok)
+        return "\n\n".join(czesci)
+
+    def _wykonaj_polecenie(self, argumenty):
+        # WHAT: run_command - zgoda użytkownika (ZAWSZE), potem polecenie w piaskownicy i wynik dla modelu.
+        # WHY:  zgoda tym samym mechanizmem co zapis pliku i MCP (prosba_zapisu + threading.Event), więc
+        #       działa w oknie i w przeglądarce; bez "zezwalaj zawsze" - polecenia nie da się cofnąć.
+        polecenie = str(argumenty.get("command") or "").strip()
+        krok = {"nazwa": "run_command", "sciezka": polecenie, "stan": "ok"}
+        if not polecenie:
+            krok.update({"stan": "blad", "info": "empty command"})
+            self.narzedzie.emit(krok)
+            return "Error: empty command"
+        rodzaj, regula = decyzja_konsoli(polecenie)
+        if rodzaj == "zablokowane":
+            # WHY: reguła z Ustawień - odmowa bez pytania; model ma nie szukać obejścia
+            krok.update({"stan": "zablokowano", "info": regula})
+            self.narzedzie.emit(krok)
+            return (f"This command is blocked by the user's settings (rule: {regula}). Don't run it and don't try "
+                    "to work around it; tell the user if you can't continue without it.")
+        if rodzaj == "bez_pytania":
+            krok["bez_pytania"] = True
+        else:
+            self._decyzja.clear()
+            self.prosba_zapisu.emit({"konsola": True, "polecenie": polecenie, "katalog": self.katalog,
+                                     "siec": self.internet, "cel": str(argumenty.get("purpose") or "")[:500],
+                                     "git": katalog_w_gicie(self.katalog), "regula": regula_dla_polecenia(polecenie),
+                                     "proste": polecenie_proste(polecenie) is not None})
+            self._decyzja.wait()
+            if self._anuluj:
+                return "Cancelled by the user."
+            if not self._zgoda:
+                krok["stan"] = "odrzucono"
+                self.narzedzie.emit(krok)
+                return "The user rejected this command. Do not run it again; ask what they want instead."
+        self.etap.emit(_("Uruchamiam: {polecenie}").format(polecenie=_skroc_srodek(polecenie, 120)))
+        try:
+            wynik = uruchom_polecenie(self.katalog, polecenie, self.internet, przerwij=lambda: self._anuluj,
+                                      na_start=lambda p: setattr(self, "_proces", p))
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            krok.update({"stan": "blad", "info": str(e)})
+            self.narzedzie.emit(krok)
+            return f"Error: {e}"
+        finally:
+            self._proces = None
+            self.etap.emit("")
+        krok.update({"kod": wynik["kod"], "czas": wynik["czas"], "limit": wynik["limit"],
+                     "wyjscie": _skroc_srodek(wynik["wyjscie"], _ZNAKOW_WYNIKU_DO_ZAPISU)})
+        if wynik["przerwano"]:
+            krok["stan"] = "przerwano"
+        self.narzedzie.emit(krok)
+        return wynik_polecenia_dla_modelu(wynik)
 
     def _wykonaj_narzedzie_mcp(self, nazwa, cel, argumenty):
         # WHAT: narzędzie serwera MCP - zgoda użytkownika, gdy trzeba, potem tools/call i wynik dla modelu.
@@ -3287,6 +3409,9 @@ class CzatWorker(WatekTla):
             "- Write them in the language of the question; add one English query when English "
             "sources are likely better.\n"
             "- Use the conversation to complete a question that refers to earlier messages.\n"
+            "- If the question doesn't need current information from the web (greetings, general knowledge, "
+            "writing or coding help, questions about the conversation or the user's files), return an empty "
+            "list - then nothing is searched.\n"
             "- Respond only with JSON: {\"queries\": [\"...\"]}\n"
             f"### Conversation\n{rozmowa}\n"
             f"### Latest question\n{pytanie[:2000]}")
@@ -3301,10 +3426,10 @@ class CzatWorker(WatekTla):
             odp = requests.post(f"{self.adres}/api/chat", json=dane, timeout=(10, 600))
             odp.raise_for_status()
             zapytania = json.loads(odp.json()["message"]["content"]).get("queries", [])
-            zapytania = [str(z).strip() for z in zapytania if str(z).strip()][:_MAKS_ZAPYTAN_WWW]
+            # WHY: pusta lista to świadoma odpowiedź modelu "nie trzeba szukać" (od 1.5.0)
+            return [str(z).strip() for z in zapytania if str(z).strip()][:_MAKS_ZAPYTAN_WWW]
         except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
-            zapytania = []
-        return zapytania or [pytanie.strip()[:200]]
+            return [pytanie.strip()[:200]]  # WHY: błąd przy układaniu - szukamy samym pytaniem
 
     def _szukaj_w_internecie(self):
         # WHAT: zapytania -> wyszukiwarka -> strony -> pasujące fragmenty; całość doklejona
@@ -3315,7 +3440,25 @@ class CzatWorker(WatekTla):
         zapytania = self._zapytania_wyszukiwania(pytanie)
         if self._anuluj:
             return
+        if not zapytania:
+            self.etap.emit("")  # WHY: model uznał, że tu nie trzeba szukać - wyszukiwarka nie jest pytana
+            return
         self.etap.emit(_("Szukam w internecie: {zapytania}").format(zapytania=" · ".join(zapytania)))
+        wyniki, tresci = self._znajdz_w_internecie(pytanie, zapytania)
+        if self._anuluj:
+            return
+        czesci = [_("Wyniki wyszukiwania w internecie (dziś jest {data}). Odpowiedz na ich podstawie. Przy "
+                    "informacjach z wyników podawaj numer źródła w nawiasie kwadratowym, np. [1]. Jeśli "
+                    "wyniki nie wystarczają, powiedz to wprost.").format(data=time.strftime("%Y-%m-%d"))]
+        for nr, (wynik, tresc) in enumerate(zip(wyniki, tresci), 1):
+            czesci.append(f"[{nr}] {wynik['tytul']}\n{wynik['url']}\n```\n{tresc}\n```")
+        self.wiadomosci[-1] = dict(self.wiadomosci[-1], content="\n\n".join(czesci + [self.wiadomosci[-1]["content"]]))
+        self.zrodla_www.emit([{"tytul": wynik["tytul"] or _nazwa_strony(wynik["url"]), "url": wynik["url"]}
+                              for wynik in wyniki])
+
+    def _znajdz_w_internecie(self, pytanie, zapytania):
+        # WHAT: zapytania -> wyszukiwarka -> do 5 stron -> pasujące fragmenty: (wyniki, teksty dla modelu).
+        w = self.wyszukiwanie
         listy, bledy = [], []
         for zapytanie in zapytania:
             try:
@@ -3334,7 +3477,7 @@ class CzatWorker(WatekTla):
                     adresy.add(lista[poziom]["url"])
                     wyniki.append(dict(lista[poziom]))
         if self._anuluj:
-            return
+            return [], []
         self.etap.emit(_("Czytam strony ({n})...").format(n=len(wyniki)))
 
         def _tekst_strony(wynik):
@@ -3346,16 +3489,8 @@ class CzatWorker(WatekTla):
         with ThreadPoolExecutor(max_workers=len(wyniki)) as pula:
             teksty = list(pula.map(_tekst_strony, wyniki))
         if self._anuluj:
-            return
-        tresci = self._wybierz_z_stron(pytanie, wyniki, teksty)
-        czesci = [_("Wyniki wyszukiwania w internecie (dziś jest {data}). Odpowiedz na ich podstawie. Przy "
-                    "informacjach z wyników podawaj numer źródła w nawiasie kwadratowym, np. [1]. Jeśli "
-                    "wyniki nie wystarczają, powiedz to wprost.").format(data=time.strftime("%Y-%m-%d"))]
-        for nr, (wynik, tresc) in enumerate(zip(wyniki, tresci), 1):
-            czesci.append(f"[{nr}] {wynik['tytul']}\n{wynik['url']}\n```\n{tresc}\n```")
-        self.wiadomosci[-1] = dict(self.wiadomosci[-1], content="\n\n".join(czesci + [self.wiadomosci[-1]["content"]]))
-        self.zrodla_www.emit([{"tytul": wynik["tytul"] or _nazwa_strony(wynik["url"]), "url": wynik["url"]}
-                              for wynik in wyniki])
+            return [], []
+        return wyniki, self._wybierz_z_stron(pytanie, wyniki, teksty)
 
     def _wybierz_z_stron(self, pytanie, wyniki, teksty):
         # WHAT: tekst dla modelu z każdej strony: najlepiej pasujące fragmenty (model
@@ -3409,7 +3544,7 @@ class CzatWorker(WatekTla):
     def run(self):
         statystyki = {}
         try:
-            if self.wyszukiwanie:
+            if self.wyszukiwanie and not self._www_narzedzie:
                 self._szukaj_w_internecie()
                 if self._anuluj:
                     self.zakonczono.emit(True, {"anulowano": True})
@@ -3429,13 +3564,16 @@ class CzatWorker(WatekTla):
             if self.katalog:
                 # WHY: polecenie systemowe i przypomnienie tylko na czas tej odpowiedzi - nie trafiają
                 #      do zapisu rozmowy
-                self.wiadomosci = [{"role": "system", "content": polecenie_katalogu(self.katalog)}] + self.wiadomosci
+                tekst = polecenie_katalogu(self.katalog) + (polecenie_konsoli(self.internet) if self.konsola else "")
+                if self.pamiec:
+                    tekst += polecenie_pamieci(wczytaj_pamiec_projektu(self.katalog))
+                self.wiadomosci = [{"role": "system", "content": tekst}] + self.wiadomosci
                 self.wiadomosci[-1] = dict(self.wiadomosci[-1], content=self.wiadomosci[-1]["content"]
                                            + "\n\n" + _PRZYPOMNIENIE_KATALOGU)
             kroki = 0
             while True:
                 statystyki, tresc, myslenie, wywolania = self._runda()
-                if self._anuluj or not wywolania or not (self.katalog or self._mcp):
+                if self._anuluj or not wywolania or not (self.katalog or self._mcp or self._www_narzedzie):
                     break
                 # WHAT: model chce użyć narzędzi - wykonujemy je i pytamy go ponownie (pętla agenta).
                 wiadomosc = {"role": "assistant", "content": tresc, "tool_calls": wywolania}
@@ -3838,9 +3976,10 @@ class EtykietaSkracana(QLabel):
     """QLabel, który zamiast ucinać tekst w pół słowa skraca go wielokropkiem
     (pełna treść w dymku) - dla długich nazw modeli i adresów w kartach."""
 
-    def __init__(self, tekst="", parent=None):
+    def __init__(self, tekst="", parent=None, tryb=Qt.TextElideMode.ElideRight):
         super().__init__(parent)
         self._pelny = ""
+        self._tryb = tryb  # WHY: ścieżki skracane od początku (ElideLeft) - liczy się nazwa projektu na końcu
         self.setMinimumWidth(40)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setText(tekst)
@@ -3855,7 +3994,7 @@ class EtykietaSkracana(QLabel):
         self._skroc()
 
     def _skroc(self):
-        super().setText(self.fontMetrics().elidedText(self._pelny, Qt.TextElideMode.ElideRight, max(0, self.width())))
+        super().setText(self.fontMetrics().elidedText(self._pelny, self._tryb, max(0, self.width())))
 
 
 class KartaHosta(QFrame):
@@ -4025,6 +4164,19 @@ _FRAGMENTOW_NA_PYTANIE = 6
 #       kontekstu; 30 tys. znaków ze strony = do ok. 35 fragmentów do wektorów na stronę
 #       (u użytkownika ok. 20 fragmentów/s, więc kilka sekund, nie minuty).
 _MAKS_ZAPYTAN_WWW = 3
+# WHAT: narzędzie wyszukiwania dla modeli z "tools" (od 1.5.0) - model sam decyduje, czy szukać.
+# WHY:  zgłoszenie użytkownika 2026-12-08: przy włączonym "Internecie" (potrzebnym też konsoli, np. do
+#       npm install) KAŻDE pytanie szło najpierw do wyszukiwarki, nawet "popraw ten plik". Modele bez
+#       narzędzi dalej dostają wyszukiwanie przed odpowiedzią, ale mogą odpowiedzieć "nie trzeba szukać".
+NARZEDZIE_WWW = {"type": "function", "function": {
+    "name": "web_search",
+    "description": "Search the web and read the best matching pages. Use it ONLY when the answer needs current or "
+                   "specific information you don't reliably know (news, versions, prices, documentation, facts about "
+                   "recent events). Don't use it for general knowledge, coding help, or questions about the "
+                   "conversation or the user's files. Returns numbered results - cite them as [1], [2] in the answer.",
+    "parameters": {"type": "object", "required": ["query"], "properties": {
+        "query": {"type": "string", "description": "A short, specific search query (keywords, names, versions)"},
+    }}}}
 _MAKS_STRON_WWW = 5
 _ZNAKOW_ZE_STRONY = 30000
 _FRAGMENTOW_WWW = 8
@@ -4686,6 +4838,32 @@ def opis_kroku(krok):
             return _("nie udało się ({narzedzie}): {blad}").format(narzedzie=krok.get("nazwa", ""), blad=krok.get("info", ""))
         return _("użył narzędzia: {narzedzie} ({serwer})").format(narzedzie=krok.get("nazwa", ""),
                                                                  serwer=krok.get("sciezka", ""))
+    if krok.get("nazwa") == "web_search":
+        if krok.get("stan") == "blad":
+            return _("nie udało się wyszukać: {zapytanie} - {blad}").format(zapytanie=krok.get("sciezka", ""),
+                                                                           blad=krok.get("info", ""))
+        return _("szukał w internecie: {zapytanie}").format(zapytanie=krok.get("sciezka", ""))
+    if krok.get("nazwa") == "run_command":
+        # WHAT: polecenie z konsoli - w "sciezka" jest samo polecenie (skrócone do jednej linii)
+        polecenie = " ".join((krok.get("sciezka") or "").split())
+        polecenie = polecenie if len(polecenie) <= 90 else polecenie[:87] + "..."
+        if krok.get("stan") == "odrzucono":
+            return _("odrzuciłeś polecenie: {polecenie}").format(polecenie=polecenie)
+        if krok.get("stan") == "blad":
+            return _("nie udało się uruchomić: {polecenie} - {blad}").format(polecenie=polecenie, blad=krok.get("info", ""))
+        if krok.get("stan") == "przerwano":
+            return _("przerwałeś polecenie: {polecenie}").format(polecenie=polecenie)
+        if krok.get("stan") == "zablokowano":
+            return _("zablokowane w Ustawieniach: {polecenie}").format(polecenie=polecenie)
+        czas = f"{krok.get('czas', 0):.1f} s"  # WHY: jak "Czas całkowity" w statystykach czatu
+        if krok.get("limit"):
+            return _("uruchomił: {polecenie} - przerwane po limicie czasu ({czas})").format(polecenie=polecenie, czas=czas)
+        if krok.get("kod"):
+            return _("uruchomił: {polecenie} - kod wyjścia {kod} ({czas})").format(
+                polecenie=polecenie, kod=krok.get("kod"), czas=czas)
+        if krok.get("bez_pytania"):
+            return _("uruchomił bez pytania: {polecenie} ({czas})").format(polecenie=polecenie, czas=czas)
+        return _("uruchomił: {polecenie} ({czas})").format(polecenie=polecenie, czas=czas)
     sciezka = krok.get("sciezka") or "."
     # WHY: "." to dla modelu cały katalog - "przejrzał katalog: ." wyglądało jak błąd
     if krok.get("nazwa") == "list_files" and sciezka in (".", "./") and krok.get("stan") == "ok":
@@ -4694,6 +4872,9 @@ def opis_kroku(krok):
         return _("odrzuciłeś zmianę: {sciezka}").format(sciezka=sciezka)
     if krok.get("stan") == "blad":
         return _("nie udało się ({narzedzie}): {blad}").format(narzedzie=krok.get("nazwa", ""), blad=krok.get("info", ""))
+    if krok.get("nazwa") in ("write_file", "edit_file") and krok.get("stan") == "ok" and to_plik_pamieci(sciezka):
+        return (_("utworzył pamięć projektu: {plik}") if krok.get("nowy")
+                else _("zaktualizował pamięć projektu: {plik}")).format(plik=PLIK_PAMIECI)
     wzor = {"list_files": _("przejrzał katalog: {sciezka}"), "read_file": _("przeczytał plik: {sciezka}"),
             "search_files": _("szukał w plikach: {sciezka}"),
             "write_file": _("utworzył plik: {sciezka}") if krok.get("nowy") else _("zapisał plik: {sciezka}"),
@@ -4721,6 +4902,92 @@ def polecenie_katalogu(katalog):
             f"question.\nWorking folder: {katalog}")
 
 
+# =============================================================================
+#  Pamięć projektu - AGENTS.md w katalogu roboczym (1.5.0, prośba użytkownika 2026-12-08)
+# =============================================================================
+# WHY: model nie pamięta poprzednich rozmów, a użytkownik musiał mu za każdym razem kazać prowadzić
+#      notatki. Odczyt robi PROGRAM (pewny), zapis model sam przy okazji pracy (gdy pamięta) albo na
+#      przycisk "Podsumuj" (osobne zapytanie, zmiana do zatwierdzenia). Nazwa AGENTS.md - tak samo
+#      szukają go inne narzędzia dla programistów (Codex, Cursor...).
+PLIK_PAMIECI = "AGENTS.md"
+_MAKS_PAMIECI = 12000          # WHY: znaków doklejanych do polecenia systemowego - ok. 3-4 tys. tokenów
+_MAKS_PAMIECI_PODSUMOWANIA = 60000   # WHY: do przepisania przez model - większy plik to raczej nie notatki
+
+
+def wczytaj_pamiec_projektu(katalog, maks=_MAKS_PAMIECI):
+    # WHAT: {"tekst", "rozmiar", "przyciete"} z AGENTS.md katalogu roboczego albo None (brak pliku).
+    try:
+        plik = Path(katalog) / PLIK_PAMIECI
+        if not plik.is_file():
+            return None
+        tekst = plik.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return {"tekst": tekst[:maks], "rozmiar": len(tekst), "przyciete": len(tekst) > maks}
+
+
+def polecenie_pamieci(pamiec):
+    # WHAT: dopisek do polecenia systemowego: treść AGENTS.md (gdy jest) i zasady jego prowadzenia.
+    # WHY:  po angielsku, jak reszta poleceń dla modelu; "przepisuj zamiast dopisywać", żeby plik nie
+    #       puchł i nie zjadał okna kontekstu
+    zasady = ("Keep AGENTS.md (the project memory in the working folder) up to date: after meaningful work - a "
+              "decision, a new or changed part of the project structure, a finished or new task - update it with "
+              "edit_file (or create it with write_file). Keep it short and current: rewrite outdated entries "
+              "instead of appending, no long logs. Suggested sections: what the project is, decisions and "
+              "conventions, structure, to do (- [ ] / - [x]), short history. Write it in the language of the "
+              "conversation. Don't touch it for simple questions.")
+    if pamiec is None:
+        return "\n\nProject memory: there is no AGENTS.md in the working folder yet. " + zasady
+    uwaga = " (shortened - the file is longer, read_file shows the rest)" if pamiec["przyciete"] else ""
+    return (f"\n\nProject memory - the content of AGENTS.md{uwaga}. Earlier conversations about this project "
+            f"wrote it; follow it:\n<agents_md>\n{pamiec['tekst']}\n</agents_md>\n" + zasady)
+
+
+def podsumuj_do_pamieci(adres, model, czat, katalog, think=None):
+    # WHAT: nowa treść AGENTS.md z tej rozmowy - osobne zapytanie do modelu (bez strumienia).
+    #       Zwraca (stara, nowa); nic nie zapisuje - zmianę zatwierdza użytkownik.
+    # WHY:  przycisk "Podsumuj" działa zawsze, także gdy model sam zapomniał poprawić plik.
+    pamiec = wczytaj_pamiec_projektu(katalog, _MAKS_PAMIECI_PODSUMOWANIA)
+    stara = pamiec["tekst"] if pamiec else ""
+    wiadomosci = [{"role": "system", "content": (
+        "You maintain AGENTS.md - the short project memory for an AI assistant working in this folder. It is read "
+        "at the start of every future conversation. Sections (keep the ones that fit): what the project is, "
+        "decisions and conventions, structure, to do (- [ ] / - [x]), short history (one line per session). "
+        "Update the current file with what this conversation decided and did: rewrite outdated entries, remove "
+        "what is no longer true, keep everything else that still holds. Be brief - notes, not a report. Write in "
+        "the language of the conversation. Reply with ONLY the full new content of AGENTS.md in Markdown - no "
+        "explanation, no code fence.")}]
+    for w in czat:
+        if w.get("rola") == "user":
+            wiadomosci.append({"role": "user", "content": _tresc_dla_modelu(w)})
+        elif w.get("rola") == "assistant" and not w.get("trwa"):
+            # WHY: wyniki narzędzi nie trafiają do historii - kroki ("zmienił plik: a.py") mówią, co zrobiono
+            kroki = "\n".join("- " + opis_kroku(k) for k in w.get("narzedzia", []))
+            tresc = _rozdziel_myslenie(w.get("tresc", ""))[1]
+            wiadomosci.append({"role": "assistant", "content": (f"[steps]\n{kroki}\n\n" if kroki else "") + tresc})
+    wiadomosci.append({"role": "user", "content": (
+        "Now update AGENTS.md. Current content (empty = the file doesn't exist yet):\n<agents_md>\n"
+        f"{stara}\n</agents_md>\nReply with the full new file only.")})
+    dane = {"model": model, "messages": wiadomosci, "stream": False, "options": {"temperature": 0.2}}
+    if think is not None:
+        dane["think"] = think
+    odp = requests.post(f"{adres.rstrip('/')}/api/chat", json=dane, timeout=(10, 900))
+    odp.raise_for_status()
+    nowa = _rozdziel_myslenie((odp.json().get("message") or {}).get("content", ""))[1].strip()
+    # WHY: modele i tak lubią owinąć plik w ```markdown ... ``` - zdejmujemy to
+    m = re.match(r"^```[\w-]*\n(.*)\n```$", nowa, re.S)
+    if m:
+        nowa = m.group(1).strip()
+    if not nowa:
+        raise ValueError(_("Model nie zwrócił treści podsumowania."))
+    return stara, nowa + "\n"
+
+
+def to_plik_pamieci(sciezka):
+    # WHAT: czy ścieżka względna to AGENTS.md w głównym katalogu projektu.
+    return Path(sciezka or "").as_posix().lstrip("./") == PLIK_PAMIECI
+
+
 # WHAT: przypomnienie doklejane do BIEŻĄCEGO pytania, gdy jest katalog roboczy.
 # WHY:  polecenie systemowe na początku rozmowy słabnie przy długiej historii i przy wynikach
 #       wyszukiwania doklejonych do pytania - przypomnienie tuż przy pytaniu działa najpewniej.
@@ -4738,6 +5005,98 @@ def _sciezka_w_katalogu(katalog, sciezka):
     if cel != korzen and korzen not in cel.parents:
         raise ValueError(f"'{sciezka}' is outside the working folder")
     return korzen, cel
+
+
+_MAKS_POZYCJI_DRZEWA = 3000  # WHY: drzewo w czacie - duży projekt nie może zamrozić okna
+_MAKS_EDYCJI_PLIKU = 2 * 1024 * 1024  # WHY: edytor w podglądzie - większe pliki tylko do odczytu (QPlainTextEdit zwalnia)
+
+
+def lista_plikow_drzewa(katalog, maks=_MAKS_POZYCJI_DRZEWA):
+    # WHAT: [(ścieżka względna, czy_katalog)] - w kolejności drzewa: najpierw foldery, potem pliki, alfabetycznie.
+    # WHY:  te same pominięcia co narzędzia modelu (.git, node_modules, ukryte) - widać to, co widzi model.
+    korzen = Path(katalog)
+    wynik = []
+
+    def przejdz(sciezka, wzgledna):
+        try:
+            wpisy = sorted(os.scandir(sciezka), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+        except OSError:
+            return
+        for wpis in wpisy:
+            if len(wynik) >= maks:
+                return
+            if _czy_pomijac(wpis.name):
+                continue
+            sciezka_w = f"{wzgledna}/{wpis.name}" if wzgledna else wpis.name
+            jest_katalog = wpis.is_dir(follow_symlinks=False)
+            wynik.append((sciezka_w, jest_katalog))
+            if jest_katalog:
+                przejdz(wpis.path, sciezka_w)
+
+    przejdz(korzen, "")
+    return wynik
+
+
+def _pozycja_w_katalogu(katalog, wzgledna):
+    # WHAT: (korzeń, ścieżka) pozycji drzewa do zmiany nazwy / usunięcia - BEZ rozwijania linku na końcu.
+    # WHY:  link symboliczny w projekcie zmieniamy / usuwamy jako link, nie plik, na który wskazuje
+    #       (ten mógłby leżeć poza katalogiem); folder nadrzędny musi leżeć w katalogu roboczym.
+    korzen = Path(katalog).resolve()
+    sciezka = Path(os.path.normpath(korzen / (wzgledna or "")))
+    if sciezka == korzen or korzen not in sciezka.parents:
+        raise ValueError(_("Tej pozycji nie da się zmienić - jest poza katalogiem roboczym."))
+    _sciezka_w_katalogu(katalog, str(sciezka.parent.relative_to(korzen)))
+    if not os.path.lexists(sciezka):
+        raise ValueError(_("Pliku już nie ma."))
+    return korzen, sciezka
+
+
+def zmien_nazwe_w_katalogu(katalog, wzgledna, nowa_nazwa):
+    # WHAT: nowa nazwa pliku albo folderu (w tym samym folderze); zwraca nową ścieżkę względną.
+    korzen, sciezka = _pozycja_w_katalogu(katalog, wzgledna)
+    nowa_nazwa = (nowa_nazwa or "").strip()
+    if not nowa_nazwa or nowa_nazwa in (".", "..") or "/" in nowa_nazwa or "\\" in nowa_nazwa or "\0" in nowa_nazwa:
+        raise ValueError(_("Nieprawidłowa nazwa - bez \"/\" i nie może być pusta."))
+    cel = sciezka.parent / nowa_nazwa
+    if cel == sciezka:
+        return str(sciezka.relative_to(korzen))
+    if os.path.lexists(cel):
+        raise ValueError(_("{nazwa} już jest w tym folderze.").format(nazwa=nowa_nazwa))
+    os.rename(sciezka, cel)
+    return str(cel.relative_to(korzen))
+
+
+def usun_do_kosza(katalog, wzgledna):
+    # WHAT: plik albo folder z katalogu roboczego do kosza (da się go odzyskać).
+    # WHY:  kosz zamiast trwałego usunięcia - kliknięcie w złą pozycję drzewa nie może kosztować pracy.
+    #       QFile.moveToTrash = kosz pulpitu (freedesktop, ten sam co w Dolphinie).
+    _korzen, sciezka = _pozycja_w_katalogu(katalog, wzgledna)
+    if os.path.islink(sciezka):
+        # WHY: kosz Qt nie przyjmuje linków symbolicznych; sam link to tylko odnośnik - jego usunięcie nic nie
+        #      traci, a plik, na który wskazuje (może leżeć poza katalogiem), zostaje nietknięty
+        os.unlink(sciezka)
+        return
+    # WHY: Qt nie tworzy sam ~/.local/share - bez niego (świeże konto) kosz zawodził (sprawdzone)
+    try:
+        (Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    udalo, _w_koszu = QFile.moveToTrash(str(sciezka))   # WHY: PyQt6 zwraca (wynik, ścieżka w koszu)
+    if not udalo:
+        raise ValueError(_("Nie udało się przenieść do kosza: {sciezka}").format(sciezka=wzgledna))
+
+
+def pliki_zmienione_w_rozmowie(wiadomosci):
+    # WHAT: {ścieżka względna: "nowy" | "zmieniony"} - pliki zapisane przez model w tej rozmowie.
+    wynik = {}
+    for w in wiadomosci:
+        for krok in w.get("narzedzia") or []:
+            if krok.get("nazwa") in ("write_file", "edit_file") and krok.get("stan") == "ok" and krok.get("sciezka"):
+                sciezka = os.path.normpath(krok["sciezka"]).lstrip("./") if krok["sciezka"] not in (".", "./") else ""
+                if sciezka:
+                    # WHY: pierwszy zapis decyduje - plik utworzony w rozmowie zostaje "nowy" mimo późniejszych zmian
+                    wynik.setdefault(sciezka, "nowy" if krok.get("nowy") else "zmieniony")
+    return wynik
 
 
 def _czy_pomijac(nazwa):
@@ -4870,6 +5229,324 @@ def roznica_zmiany(zmiana):
     return "".join(difflib.unified_diff(stara, nowa, fromfile=zmiana["sciezka"], tofile=zmiana["sciezka"]))
 
 
+# =============================================================================
+#  Konsola dla modelu (od 1.5.0) - polecenia w katalogu roboczym, w piaskownicy
+# =============================================================================
+# WHAT: narzędzie run_command - model sam uruchamia testy, budowanie, git status...
+# WHY:  decyzja użytkownika (2026-12-07/08): odejście od "bez poleceń" z 1.1.0, dlatego CAŁA
+#       ochrona jest w programie, nie w modelu: zgoda na KAŻDE polecenie (bez "zezwalaj zawsze" -
+#       poleceń nie da się cofnąć) i piaskownica bubblewrap (bwrap), w której zapisać da się tylko
+#       katalog roboczy, reszta domu jest niewidoczna, a sieć jest tylko przy włączonym "Internecie".
+#       Bez bwrap narzędzia nie ma - poleceń bez piaskownicy NIE uruchamiamy nigdy.
+_LIMIT_POLECENIA_S = 120          # WHY: testy i budowanie mieszczą się zwykle w minucie; serwer (npm run dev) nie skończy się nigdy
+_ZNAKOW_WYNIKU_DLA_MODELU = 20000  # WHY: ok. 5 tys. tokenów; długie wyjście = początek + koniec (tam są błędy)
+_ZNAKOW_WYNIKU_DO_ZAPISU = 100000  # WHY: pełne wyjście w pliku rozmowy (podgląd), ale bez megabajtów logów
+_MAKS_WYJSCIA_W_PAMIECI = 4 * 1024 * 1024
+
+NARZEDZIE_KONSOLI = {"type": "function", "function": {
+    "name": "run_command",
+    "description": "Run a shell command (bash) in the working folder - e.g. run the tests, build the project, "
+                   "check git status or diff, run a script. The user must approve every command. It runs in a "
+                   "sandbox: only the working folder is writable, the rest of the home folder is hidden, there is "
+                   "internet access only if the user turned it on, and the time limit is 2 minutes - so don't start "
+                   "servers or watchers that never end. Returns the exit code and the output (stdout and stderr); "
+                   "long output is shortened.",
+    "parameters": {"type": "object", "required": ["command"], "properties": {
+        "command": {"type": "string", "description": "The command to run, e.g. 'npm test' or 'python3 -m pytest -q'"},
+        "purpose": {"type": "string", "description": "One short sentence for the user: why you run it"},
+    }}}}
+
+# WHAT: katalogi z katalogu domowego widoczne w piaskownicy (tylko do odczytu) - programy zainstalowane
+#       "dla użytkownika": uv, pipx, nvm, cargo, go, bun, deno...
+# WHY:  piaskownica ukrywa cały dom (klucze SSH, hasła przeglądarki, inne projekty), a bez tych katalogów
+#       nie byłoby np. node z nvm ani narzędzi z ~/.local/bin (decyzja użytkownika 2026-12-08).
+_KATALOGI_NARZEDZI_DOMOWYCH = (".local/bin", ".local/lib", ".local/share/uv", ".local/share/pnpm", ".nvm",
+                               ".volta", ".bun", ".deno", ".cargo/bin", ".rustup", "go/bin", ".dotnet",
+                               ".gitconfig", ".config/git")
+# WHY: dane Open WebUI (konta, rozmowy) leżą w ~/.local/share/uv/tools - zasłonięte mimo widocznego uv
+_ZASLONIETE_W_NARZEDZIACH = (".local/share/uv/tools/open-webui",)
+_KONSOLA_SPRAWDZONA = {}          # WHY: wynik próbnego uruchomienia bwrap - raz na uruchomienie programu
+
+
+def bwrap_binarka():
+    return shutil.which("bwrap") or next((p for p in ("/usr/bin/bwrap", "/bin/bwrap") if os.path.exists(p)), None)
+
+
+def konsola_niedostepna():
+    # WHAT: None = konsola działa; inaczej powód dla użytkownika (brak bwrap, zablokowane przestrzenie nazw).
+    # WHY:  próbne uruchomienie, bo sam plik bwrap nie wystarczy - np. Ubuntu (AppArmor) albo kontener
+    #       potrafią zabronić tworzenia piaskownicy; lepiej powiedzieć to od razu niż przy pierwszym poleceniu.
+    if "powod" in _KONSOLA_SPRAWDZONA:
+        return _KONSOLA_SPRAWDZONA["powod"]
+    bwrap = bwrap_binarka()
+    if not bwrap:
+        powod = _("Brak programu bubblewrap (bwrap) - bez piaskownicy polecenia są wyłączone. Zainstaluj pakiet "
+                  "\"bubblewrap\" (Debian/Ubuntu: sudo apt install bubblewrap).")
+    else:
+        try:
+            wynik = subprocess.run([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                                    "--unshare-all", "--die-with-parent", "true"],
+                                   capture_output=True, text=True, timeout=10)
+            powod = None if wynik.returncode == 0 else _(
+                "Piaskownica bubblewrap nie działa na tym systemie: {blad}").format(
+                    blad=(wynik.stderr.strip() or f"kod {wynik.returncode}")[:300])
+        except (OSError, subprocess.SubprocessError) as e:
+            powod = _("Piaskownica bubblewrap nie działa na tym systemie: {blad}").format(blad=e)
+    _KONSOLA_SPRAWDZONA["powod"] = powod
+    return powod
+
+
+def _sciezka_programow_w_piaskownicy(dom):
+    # WHAT: PATH w piaskownicy - narzędzia użytkownika (jeśli są) przed systemowymi.
+    sciezki = [f"{dom}/.local/bin", f"{dom}/.cargo/bin", f"{dom}/go/bin", f"{dom}/.bun/bin", f"{dom}/.deno/bin",
+               f"{dom}/.volta/bin", f"{dom}/.local/share/pnpm"]
+    # WHY: nvm nie ma stałego katalogu z programami - najnowsza zainstalowana wersja Node
+    wersje = sorted(Path(dom, ".nvm/versions/node").glob("v*/bin"),
+                    key=lambda p: [int(x) if x.isdigit() else 0 for x in p.parent.name[1:].split(".")])
+    if wersje:
+        sciezki.insert(0, str(wersje[-1]))
+    sciezki = [x for x in sciezki if os.path.isdir(x)]
+    return ":".join(sciezki + ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"])
+
+
+def argumenty_piaskownicy(katalog, siec):
+    # WHAT: polecenie bwrap: cały system tylko do odczytu, a na nim puste (tmpfs) miejsca z danymi:
+    #       /home, /tmp, /run, /media, /mnt...; z powrotem widoczne tylko narzędzia z domu (do odczytu)
+    #       i katalog roboczy (do zapisu).
+    # WHY:  /run zasłonięty całkiem - "tylko do odczytu" nie blokuje ŁĄCZENIA z gniazdami, a w
+    #       /run/user/<uid> jest DBus sesji (sprawdzone 2026-12-08: z samym --ro-bind / polecenie łączyło
+    #       się z DBus, przez który da się np. uruchomić program poza piaskownicą albo czytać portfel
+    #       haseł), ssh-agent, pipewire. Środowisko czyszczone (--clearenv) z tego samego powodu.
+    dom = str(Path.home())
+    katalog = str(Path(katalog).resolve())
+    args = [bwrap_binarka(), "--ro-bind", "/", "/", "--dev", "/dev", "--tmpfs", "/dev/shm", "--proc", "/proc"]
+    zasloniete = ["/tmp", "/var/tmp", "/run", "/home", "/media", "/mnt", "/srv", "/root"]
+    if not any(dom == z or dom.startswith(z + "/") for z in zasloniete):
+        zasloniete.append(dom)  # WHY: dom poza /home (np. /var/home na Fedorze Silverblue)
+    for z in zasloniete:
+        if os.path.isdir(z):
+            args += ["--tmpfs", z]
+    args += ["--dir", dom]
+    if siec:
+        # WHY: /etc/resolv.conf bywa dowiązaniem do /run (systemd-resolved, NetworkManager) - bez tego
+        #      przy włączonym internecie nie działałyby nazwy (npm install, pip install)
+        for r in ("/run/systemd/resolve", "/run/NetworkManager", "/run/resolvconf"):
+            args += ["--ro-bind-try", r, r]
+    for wzgledna in _KATALOGI_NARZEDZI_DOMOWYCH:
+        sciezka = os.path.join(dom, wzgledna)
+        args += ["--ro-bind-try", sciezka, sciezka]
+    for wzgledna in _ZASLONIETE_W_NARZEDZIACH:
+        if os.path.isdir(os.path.join(dom, wzgledna)):
+            args += ["--tmpfs", os.path.join(dom, wzgledna)]
+    args += ["--bind", katalog, katalog, "--chdir", katalog,
+             "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
+    if siec:
+        args.append("--share-net")
+    srodowisko = {"PATH": _sciezka_programow_w_piaskownicy(dom), "HOME": dom, "USER": getpass.getuser(),
+                  "LANG": os.environ.get("LANG", "C.UTF-8"), "TERM": "dumb", "NO_COLOR": "1",
+                  "CI": "1", "PAGER": "cat", "GIT_PAGER": "cat"}
+    for klucz, wartosc in srodowisko.items():
+        args += ["--setenv", klucz, wartosc]
+    powloka = "/bin/bash" if os.path.exists("/bin/bash") else "/bin/sh"
+    return args + [powloka, "-c"]
+
+
+_KODY_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
+
+
+def uruchom_polecenie(katalog, polecenie, siec=False, przerwij=None, limit=_LIMIT_POLECENIA_S, na_start=None):
+    # WHAT: jedno polecenie w piaskownicy -> {"kod", "czas", "wyjscie", "limit", "przerwano"}.
+    # WHY:  stdout i stderr razem, w kolejności pisania (tak jak w terminalu); własna grupa procesów
+    #       (start_new_session), żeby "Zatrzymaj" i limit czasu zabijały też procesy potomne;
+    #       przerwij() = funkcja sprawdzana co 0,1 s (anulowanie odpowiedzi), na_start(proces) - dla
+    #       wątku odpowiedzi, który przy "Zatrzymaj" ma zabić proces od razu.
+    powod = konsola_niedostepna()
+    if powod:
+        raise RuntimeError(powod)
+    start = time.monotonic()
+    proces = subprocess.Popen(argumenty_piaskownicy(katalog, siec) + [polecenie], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    if na_start:
+        na_start(proces)
+    kawalki, rozmiar = [], [0]
+
+    def _czytaj():
+        # WHY: osobny wątek - czytanie potoku blokuje, a pętla niżej pilnuje czasu i przerwania
+        for kawalek in iter(lambda: proces.stdout.read1(65536), b""):
+            if rozmiar[0] < _MAKS_WYJSCIA_W_PAMIECI:
+                kawalki.append(kawalek)
+            rozmiar[0] += len(kawalek)
+
+    czytnik = threading.Thread(target=_czytaj, daemon=True)
+    czytnik.start()
+    przekroczono = przerwano = False
+    while proces.poll() is None:
+        if przerwij and przerwij():
+            przerwano = True
+        elif time.monotonic() - start > limit:
+            przekroczono = True
+        if przerwano or przekroczono:
+            zakoncz_proces(proces)
+            break
+        time.sleep(0.1)
+    proces.wait()
+    czytnik.join(timeout=2)
+    wyjscie = _KODY_ANSI.sub("", b"".join(kawalki).decode("utf-8", errors="replace")).replace("\r\n", "\n")
+    if rozmiar[0] > _MAKS_WYJSCIA_W_PAMIECI:
+        wyjscie += "\n" + _("[... wyjście ucięte - ponad {mb} MB ...]").format(mb=_MAKS_WYJSCIA_W_PAMIECI // 1024 ** 2)
+    return {"kod": proces.returncode, "czas": round(time.monotonic() - start, 1), "wyjscie": wyjscie,
+            "limit": przekroczono, "przerwano": przerwano}
+
+
+def zakoncz_proces(proces):
+    # WHAT: zabija polecenie razem z jego procesami potomnymi (cała grupa procesów bwrap).
+    try:
+        os.killpg(proces.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+
+
+def _skroc_srodek(tekst, maks):
+    # WHAT: długi tekst -> początek + koniec ze znacznikiem w środku (błędy są zwykle na końcu).
+    if len(tekst) <= maks:
+        return tekst
+    poczatek = maks * 2 // 5
+    return (tekst[:poczatek] + f"\n\n[... {len(tekst) - maks} characters cut ...]\n\n" + tekst[-(maks - poczatek):])
+
+
+def wynik_polecenia_dla_modelu(wynik):
+    # WHAT: wynik polecenia jako tekst dla modelu (po angielsku, jak opisy narzędzi).
+    if wynik["przerwano"]:
+        return "Cancelled by the user."
+    naglowek = (f"Time limit reached ({_LIMIT_POLECENIA_S} s) - the command was stopped. Don't start servers or "
+                "watchers; run commands that finish." if wynik["limit"] else f"Exit code: {wynik['kod']}")
+    wyjscie = wynik["wyjscie"].strip()
+    return f"{naglowek}\nOutput:\n{_skroc_srodek(wyjscie, _ZNAKOW_WYNIKU_DLA_MODELU) if wyjscie else '(no output)'}"
+
+
+def polecenie_konsoli(siec):
+    # WHAT: dopisek do polecenia systemowego katalogu roboczego, gdy konsola jest włączona.
+    # WHY:  bez tego mniejsze modele nie wiedzą, że mogą same sprawdzić swój kod (testy, uruchomienie).
+    return ("\nYou can also run shell commands in the working folder with run_command (bash): run the tests, "
+            "build the project, check git status/diff, run a script. After changing code, check it - run the "
+            "tests if the project has them. The user approves every command; if they reject one, don't repeat "
+            "it. The sandbox has a 2-minute limit (no dev servers or watchers) and "
+            + ("internet access." if siec else "NO internet access (package installs will fail - tell the user "
+                                                "to turn on Internet for this conversation if you need it)."))
+
+
+# WHAT: reguły konsoli z Ustawień - polecenia "bez pytania" i "zawsze zablokowane" (od 1.5.0).
+# WHY:  prośba użytkownika 2026-12-08: bezpieczne polecenia bez okna zgody, a lista ma rosnąć z okna
+#       zgody ("Zawsze pozwalaj" / "Blokuj"). Reguła = początek polecenia ("git status", "npm test").
+#       "Bez pytania" pasuje TYLKO do prostego polecenia - bez ; | & > < ` $( i nowej linii - inaczej
+#       "ls; rm -rf ." przeszłoby jako "ls". Blokada odwrotnie: sprawdza każdą część złożonego polecenia.
+KONSOLA_BEZ_PYTANIA_DOMYSLNIE = ["ls", "pwd", "cat", "head", "tail", "wc", "grep", "git status", "git diff",
+                                 "git log", "git show"]
+_OPERATORY_POWLOKI = re.compile(r"[;&|`<>\n]|\$\(")
+
+
+def reguly_konsoli(rodzaj):
+    # WHAT: "bez_pytania" albo "zablokowane" -> lista reguł; brak zapisu = domyślne.
+    try:
+        zapisane = json.loads(_ustawienia().value(f"konsola/{rodzaj}", "") or "null")
+    except ValueError:
+        zapisane = None
+    if not isinstance(zapisane, list):
+        return list(KONSOLA_BEZ_PYTANIA_DOMYSLNIE) if rodzaj == "bez_pytania" else []
+    return [str(r).strip() for r in zapisane if str(r).strip()]
+
+
+def zapisz_reguly_konsoli(rodzaj, reguly):
+    wynik = []
+    for r in reguly:
+        r = " ".join(str(r).split())
+        if r and r not in wynik:
+            wynik.append(r)
+    _ustawienia().setValue(f"konsola/{rodzaj}", json.dumps(wynik))
+
+
+def dodaj_regule_konsoli(rodzaj, regula):
+    # WHAT: reguła z okna zgody - do swojej listy, a z przeciwnej znika (nie może być w obu).
+    inny = "zablokowane" if rodzaj == "bez_pytania" else "bez_pytania"
+    zapisz_reguly_konsoli(inny, [r for r in reguly_konsoli(inny) if r != regula])
+    zapisz_reguly_konsoli(rodzaj, reguly_konsoli(rodzaj) + [regula])
+
+
+def _tokeny_polecenia(tekst):
+    try:
+        return shlex.split(tekst)
+    except ValueError:
+        return tekst.split()
+
+
+def polecenie_proste(polecenie):
+    # WHAT: tokeny polecenia bez operatorów powłoki albo None (złożone - zawsze pytamy).
+    if _OPERATORY_POWLOKI.search(polecenie):
+        return None
+    try:
+        return shlex.split(polecenie)
+    except ValueError:
+        return None
+
+
+def _pasuje_regula(tokeny, regula):
+    wzor = _tokeny_polecenia(regula)
+    return bool(wzor) and tokeny[:len(wzor)] == wzor
+
+
+def decyzja_konsoli(polecenie):
+    # WHAT: ("zablokowane", reguła) / ("bez_pytania", reguła) / (None, None) = pytamy użytkownika.
+    czesci = re.split(r"\|\||&&|[;&|\n]|\$\(|`", polecenie)
+    for czesc in czesci:
+        # WHY: nawiasy i klamry z podpowłok "$(git push)", "(cd x; rm -rf y)" nie mogą zasłonić reguły
+        tokeny = [t.strip("(){}") for t in _tokeny_polecenia(czesc.strip().lstrip("({").strip())]
+        tokeny = [t for t in tokeny if t]
+        # WHY: "FOO=1 git push" - przypisania zmiennych przed programem nie zasłaniają reguły
+        while tokeny and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokeny[0]):
+            tokeny = tokeny[1:]
+        for regula in reguly_konsoli("zablokowane"):
+            if tokeny and _pasuje_regula(tokeny, regula):
+                return "zablokowane", regula
+    tokeny = polecenie_proste(polecenie)
+    if tokeny:
+        for regula in reguly_konsoli("bez_pytania"):
+            if _pasuje_regula(tokeny, regula):
+                return "bez_pytania", regula
+    return None, None
+
+
+# WHY: programy z podpoleceniami - reguła "npm test" zamiast całego "npm" (które pozwalałoby też "npm publish")
+_PROGRAMY_Z_PODPOLECENIAMI = {"git", "npm", "npx", "pnpm", "yarn", "bun", "deno", "cargo", "go", "uv", "pip", "pip3",
+                              "docker", "podman", "make", "dotnet", "composer", "poetry", "gradle", "mvn", "kubectl",
+                              "systemctl", "flatpak", "apt", "dnf"}
+
+
+def regula_dla_polecenia(polecenie):
+    # WHAT: proponowana reguła z okna zgody - pierwszy program złożonego polecenia, z podpoleceniem
+    #       tam, gdzie to typowe ("npm test", "git status", "python3 -m pytest", "ls").
+    pierwsza = re.split(r"\|\||&&|[;&|\n<>]|\$\(|`", polecenie, maxsplit=1)[0]
+    tokeny = [t.strip("(){}") for t in _tokeny_polecenia(pierwsza.strip())]
+    tokeny = [t for t in tokeny if t]
+    while tokeny and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokeny[0]):
+        tokeny = tokeny[1:]
+    if not tokeny:
+        return ""
+    program = tokeny[0]
+    if re.fullmatch(r"python[0-9.]*", os.path.basename(program)) and len(tokeny) > 2 and tokeny[1] == "-m":
+        return " ".join(tokeny[:3])
+    if os.path.basename(program) in _PROGRAMY_Z_PODPOLECENIAMI and len(tokeny) > 1 and not tokeny[1].startswith("-"):
+        if tokeny[1] in ("run", "exec", "x") and len(tokeny) > 2 and not tokeny[2].startswith("-"):
+            return " ".join(tokeny[:3])  # WHY: "npm run build", nie każdy skrypt ("npm run")
+        return f"{program} {tokeny[1]}"
+    return program
+
+
+def katalog_w_gicie(katalog):
+    # WHAT: czy katalog roboczy jest w repozytorium git (okno zgody uprzedza, gdy nie - zmian nie cofniesz).
+    sciezka = Path(katalog).resolve()
+    return any((p / ".git").exists() for p in [sciezka, *sciezka.parents])
+
+
 # --- Zapisane rozmowy czatu ---
 # WHAT: każda rozmowa to jeden plik JSON w ~/.local/share/LamaDeck/czaty/,
 #       zapisywany po każdej odpowiedzi.
@@ -4941,7 +5618,7 @@ def _zapisz_plik_rozmowy(id_rozmowy, dane):
     os.replace(tymczasowy, plik)
 
 
-def zapisz_rozmowe(id_rozmowy, utworzono, wiadomosci, model, host, tytul_wlasny=None, katalog=None):
+def zapisz_rozmowe(id_rozmowy, utworzono, wiadomosci, model, host, tytul_wlasny=None, katalog=None, dostep=None):
     # WHAT: zapis rozmowy do pliku; zwraca wpis do listy rozmów (bez treści wiadomości).
     # WHY:  tytuł nadany przez użytkownika (tytul_wlasny) wygrywa z tym z pierwszego pytania
     #       i nie nadpisuje się przy kolejnych odpowiedziach.
@@ -4951,6 +5628,41 @@ def zapisz_rozmowe(id_rozmowy, utworzono, wiadomosci, model, host, tytul_wlasny=
             "wiadomosci": _wiadomosci_do_zapisu(wiadomosci)}
     if katalog:
         dane["katalog"] = katalog  # WHY: po otwarciu rozmowy wraca też katalog roboczy
+    if dostep:
+        dane["dostep"] = dostep    # WHY: przełączniki "Dostęp w tej rozmowie" też wracają z rozmową
+    _zapisz_plik_rozmowy(id_rozmowy, dane)
+    return _wpis_listy_rozmow(id_rozmowy, dane)
+
+
+def dostep_rozmowy(dane):
+    # WHAT: przełączniki dostępu z pliku rozmowy -> {"internet", "konsola", "mcp", "pamiec"}.
+    # WHY:  brak = wyłączone, poza pamięcią projektu - ta jest domyślnie włączona przy katalogu roboczym
+    #       (decyzja użytkownika), także w rozmowach zapisanych przed 1.5.0
+    zapisany = dane.get("dostep") if isinstance(dane.get("dostep"), dict) else {}
+    wynik = {k: bool(zapisany.get(k)) for k in ("internet", "konsola", "mcp")}
+    wynik["pamiec"] = bool(zapisany.get("pamiec", True))
+    return wynik
+
+
+def dostep_do_zapisu(dostep):
+    # WHAT: przełączniki do pliku rozmowy albo None, gdy wszystkie mają wartości domyślne.
+    return dostep if (any(dostep.get(k) for k in ("internet", "konsola", "mcp"))
+                      or not dostep.get("pamiec", True)) else None
+
+
+def zmien_dostep_rozmowy(id_rozmowy, katalog, dostep):
+    # WHAT: nowy katalog i przełączniki dostępu zapisanej rozmowy - bez dopisywania wiadomości.
+    # WHY:  przełączenie w otwartej rozmowie ma przetrwać przejście do innej rozmowy; "zmieniono"
+    #       zostaje stare, żeby sama zmiana przełącznika nie przestawiała kolejności listy.
+    dane = wczytaj_rozmowe(id_rozmowy)
+    if katalog:
+        dane["katalog"] = katalog
+    else:
+        dane.pop("katalog", None)
+    if dostep_do_zapisu(dostep):
+        dane["dostep"] = dostep
+    else:
+        dane.pop("dostep", None)
     _zapisz_plik_rozmowy(id_rozmowy, dane)
     return _wpis_listy_rozmow(id_rozmowy, dane)
 
@@ -4984,7 +5696,13 @@ def rozmowa_do_markdown(dane):
         elif w["rola"] == "assistant":
             linie += [f"## {w.get('kto', '')}", "", _rozdziel_myslenie(w.get("tresc", ""))[1]]
             if w.get("narzedzia"):
-                linie += [""] + [f"- *{opis_kroku(k)}*" for k in w["narzedzia"]]
+                linie += [""]
+                for k in w["narzedzia"]:
+                    linie.append(f"- *{opis_kroku(k)}*")
+                    if k.get("nazwa") == "run_command" and k.get("wyjscie", "").strip():
+                        # WHY: wynik polecenia w eksporcie (skrócony) - bez niego "kod wyjścia 1" nic nie mówi
+                        linie += ["", "  ```", *("  " + l for l in _skroc_srodek(k["wyjscie"].strip(), 4000).splitlines()),
+                                  "  ```"]
             if w.get("zrodla_www"):
                 linie += ["", f"**{_('Źródła:')}**"]
                 linie += [f"{nr}. [{z['tytul']}]({z['url']})" for nr, z in enumerate(w["zrodla_www"], 1)]
@@ -5076,6 +5794,199 @@ class _PodswietlRoznice(QSyntaxHighlighter):
         self.setFormat(0, len(tekst), f)
 
 
+# WHAT: pliki pokazywane w podglądzie jako obraz (widok "Obraz") i jako strona (widok "Strona").
+# WHY:  wspólne dla okna i czatu w przeglądarce; SVG jest i tekstem (Kod), i obrazem, i stroną
+_ROZSZERZENIA_OBRAZOW = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg"}
+_ROZSZERZENIA_STRON = {".html", ".htm", ".svg"}
+_ROZSZERZENIA_MARKDOWN = {".md", ".markdown", ".mdown", ".mkd"}
+
+
+# WHAT: wiersz listy zadań w Markdownie: "- [ ] tekst", "* [x] tekst", "1. [ ] tekst" (grupa 1 = znak w nawiasie).
+_ZADANIE_MD = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]")
+
+
+def pozycje_zadan_markdown(tekst):
+    # WHAT: (numer linii, kolumna znaku w nawiasie) każdego pola wyboru - w kolejności z widoku Markdown.
+    # WHY:  bloki kodu (```) pomijamy - Qt i marked też nie robią z nich pól wyboru
+    wynik, w_kodzie = [], False
+    for nr, linia in enumerate(tekst.split("\n")):
+        if linia.lstrip().startswith(("```", "~~~")):
+            w_kodzie = not w_kodzie
+            continue
+        if not w_kodzie:
+            m = _ZADANIE_MD.match(linia)
+            if m:
+                wynik.append((nr, m.start(1)))
+    return wynik
+
+
+class WidokMarkdown(QTextBrowser):
+    """Plik Markdown tak, jak wygląda (nagłówki, listy, tabele, kod) - widok "Markdown" w podglądzie."""
+    kolorLinku = _wlasciwosc_koloru("kolorLinku", "#808080")
+    tloKodu = _wlasciwosc_koloru("tloKodu", "#808080")
+    kolorRamki = _wlasciwosc_koloru("kolorRamki", "#808080")
+    otworz_plik = pyqtSignal(str)   # pełna ścieżka pliku z linku względnego (np. [opis](docs/a.md))
+    przelacz_zadanie = pyqtSignal(int)   # numer pola wyboru (od 0) kliknięty w widoku
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._kolory = {}   # WHY: tu trafiają kolory z theme.qss (qproperty, patrz _wlasciwosc_koloru)
+        self.setObjectName("markdownPreview")
+        # WHY: linki obsługujemy sami - QTextBrowser przechodziłby do pliku w tym samym widoku
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self._klik)
+        self._plik = None
+        self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+        self.setMouseTracking(True)
+
+    def pokaz(self, tekst, plik):
+        # WHAT: treść od nowa (zapis modelu, poprawki z edytora) bez skoku na początek.
+        pozycja = self.verticalScrollBar().value()
+        self._plik = Path(plik)
+        # WHY: obrazki z linków względnych (![](img/a.png)) - z katalogu pliku
+        self.setSearchPaths([str(self._plik.parent)])
+        self.setMarkdown(tekst)
+        self._upiekszon()
+        self.verticalScrollBar().setValue(pozycja)
+
+    def _upiekszon(self):
+        # WHAT: linki w kolorze z theme.qss (Qt brał ciemnoniebieski z palety) i tło + JetBrains Mono dla kodu
+        #       - jak w odpowiedziach czatu (WidokCzatu), tylko bez przycisków kopiowania.
+        czcionka = QFont("JetBrains Mono")
+        czcionka.setPointSizeF(max(1.0, self.font().pointSizeF() - 0.5))
+        czcionka.setStyleStrategy(QFont.StyleStrategy.PreferNoShaping)  # WHY: bez ligatur, jak w WidokCzatu
+        f_kodu = QTextCharFormat()
+        f_kodu.setFont(czcionka, QTextCharFormat.FontPropertiesInheritanceBehavior.FontPropertiesSpecifiedOnly)
+        f_linku = QTextCharFormat()
+        f_linku.setForeground(self.kolorLinku)
+        blok = self.document().firstBlock()
+        while blok.isValid():
+            format_bloku = blok.blockFormat()
+            kod = format_bloku.nonBreakableLines() or blok.charFormat().fontFixedPitch()
+            if kod:
+                format_bloku.setNonBreakableLines(False)  # WHY: długie linie zawijane, bez przewijania w bok
+                format_bloku.setBackground(self.tloKodu)
+                QTextCursor(blok).setBlockFormat(format_bloku)
+            it = blok.begin()
+            while not it.atEnd():
+                fragment = it.fragment()
+                if fragment.isValid():
+                    c = QTextCursor(self.document())
+                    c.setPosition(fragment.position())
+                    c.setPosition(fragment.position() + fragment.length(), QTextCursor.MoveMode.KeepAnchor)
+                    if kod or fragment.charFormat().fontFixedPitch():
+                        c.mergeCharFormat(f_kodu)
+                    if fragment.charFormat().isAnchor():
+                        c.mergeCharFormat(f_linku)
+                it += 1
+            blok = blok.next()
+        # WHY: Qt składa tabele z Markdownu ze "zwiniętymi" ramkami, a komórki mają ramkę "brak" - kolumny
+        #      zlewały się w jeden ciąg znaków. Przy zwiniętych ramkach liczą się ramki KOMÓREK (sprawdzone).
+        for ramka in self.document().rootFrame().childFrames():
+            if isinstance(ramka, QTextTable):
+                f = ramka.format()
+                f.setCellPadding(6)
+                ramka.setFormat(f)
+                for w in range(ramka.rows()):
+                    for k in range(ramka.columns()):
+                        komorka = ramka.cellAt(w, k)
+                        fk = komorka.format().toTableCellFormat()
+                        fk.setBorder(1)
+                        fk.setBorderBrush(QBrush(self.kolorRamki))
+                        fk.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_Solid)
+                        komorka.setFormat(fk)
+
+    def _pole_wyboru(self, punkt):
+        # WHAT: blok z polem wyboru (☐/☒), gdy punkt jest na tym polu - na lewo od pierwszej litery; inaczej None.
+        blok = self.cursorForPosition(punkt).block()
+        if blok.blockFormat().marker() == QTextBlockFormat.MarkerType.NoMarker:
+            return None
+        poczatek = self.cursorRect(QTextCursor(blok))
+        if (poczatek.left() - 30 <= punkt.x() <= poczatek.left() + 2
+                and poczatek.top() - 4 <= punkt.y() <= poczatek.bottom() + 4):
+            return blok
+        return None
+
+    def mouseMoveEvent(self, zdarzenie):
+        # WHAT: zwykła strzałka nad tekstem, rączka nad linkiem i polem wyboru.
+        # WHY:  QTextBrowser pokazuje kursor tekstowy (jak w edytorze), a to tylko podgląd - edycja jest
+        #       w widoku "Kod" (zgłoszenie użytkownika: "zamiast kursora jest znaczek edycji")
+        super().mouseMoveEvent(zdarzenie)
+        punkt = zdarzenie.position().toPoint()
+        klikalne = bool(self.anchorAt(punkt)) or self._pole_wyboru(punkt) is not None
+        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if klikalne else Qt.CursorShape.ArrowCursor)
+
+    def mouseReleaseEvent(self, zdarzenie):
+        # WHAT: klik w pole wyboru listy zadań (☐/☒ przed tekstem) -> sygnał z jego numerem.
+        # WHY:  Qt rysuje pola jako znaczniki listy i nie zgłasza kliknięć - liczymy sami: blok ze znacznikiem
+        #       i klik na lewo od pierwszej litery (tam jest pole), numer = który to znacznik w dokumencie
+        super().mouseReleaseEvent(zdarzenie)
+        if zdarzenie.button() != Qt.MouseButton.LeftButton:
+            return
+        blok = self._pole_wyboru(zdarzenie.position().toPoint())
+        if blok is None:
+            return
+        numer, b = 0, self.document().firstBlock()
+        while b.isValid() and b != blok:
+            if b.blockFormat().marker() != QTextBlockFormat.MarkerType.NoMarker:
+                numer += 1
+            b = b.next()
+        self.przelacz_zadanie.emit(numer)
+
+    def _klik(self, url):
+        # WHAT: http(s)/mailto -> przeglądarka; #kotwica -> przewinięcie; plik względny -> podgląd tego pliku.
+        if url.scheme() in ("http", "https", "mailto"):
+            QDesktopServices.openUrl(url)
+        elif not url.scheme() and not url.path() and url.fragment():
+            self.scrollToAnchor(url.fragment())
+        elif not url.scheme() and url.path() and self._plik is not None:
+            self.otworz_plik.emit(str((self._plik.parent / unquote(url.path())).resolve()))
+
+
+class WidokObrazu(QScrollArea):
+    """Podgląd zdjęcia z katalogu roboczego - cały obraz w panelu, bez powiększania małych."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("imagePreview")
+        self.setWidgetResizable(True)
+        self._etykieta = QLabel()
+        self._etykieta.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWidget(self._etykieta)
+        self._obraz = QPixmap()
+
+    def ustaw(self, sciezka):
+        # WHAT: wczytuje obraz; zwraca jego rozmiar (QSize) albo None, gdy Qt go nie odczyta.
+        czytnik = QImageReader(sciezka)
+        czytnik.setAutoTransform(True)   # WHY: zdjęcia z telefonu - obrót z EXIF
+        obraz = czytnik.read()
+        if obraz.isNull():
+            self._obraz = QPixmap()
+            self._etykieta.clear()
+            return None
+        self._obraz = QPixmap.fromImage(obraz)
+        self._dopasuj()
+        return obraz.size()
+
+    def resizeEvent(self, zdarzenie):
+        super().resizeEvent(zdarzenie)
+        self._dopasuj()
+
+    def _dopasuj(self):
+        # WHY: duży obraz zmniejszamy do panelu (widać całość), mały zostaje 1:1 - powiększony byłby rozmyty
+        if self._obraz.isNull():
+            return
+        dostepne = self.viewport().size() - QSize(16, 16)
+        rozmiar = self._obraz.size()
+        if rozmiar.width() > dostepne.width() or rozmiar.height() > dostepne.height():
+            rozmiar.scale(dostepne.expandedTo(QSize(1, 1)), Qt.AspectRatioMode.KeepAspectRatio)
+        dpr = self.devicePixelRatioF()
+        pix = self._obraz.scaled(QSize(int(rozmiar.width() * dpr), int(rozmiar.height() * dpr)),
+                                 Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pix.setDevicePixelRatio(dpr)
+        self._etykieta.setPixmap(pix)
+
+
 class WidokRoznicy(QPlainTextEdit):
     """Podgląd zmiany pliku (unified diff); kolory z theme.qss (qproperty)."""
     kolorDodane = _wlasciwosc_koloru("kolorDodane", "#5fd38d")
@@ -5100,6 +6011,131 @@ class WidokRoznicy(QPlainTextEdit):
         czcionka.setStyleStrategy(QFont.StyleStrategy.PreferNoShaping)
         self.setFont(czcionka)
         self._podswietlenie.rehighlight()
+
+
+class _NumeryLinii(QWidget):
+    """Pasek z numerami linii po lewej stronie EdytorKodu (rysuje go edytor)."""
+
+    def __init__(self, edytor):
+        super().__init__(edytor)
+        self.edytor = edytor
+
+    def sizeHint(self):
+        return QSize(self.edytor.szerokosc_numerow(), 0)
+
+    def paintEvent(self, zdarzenie):
+        self.edytor.rysuj_numery(zdarzenie)
+
+
+class EdytorKodu(QPlainTextEdit):
+    """Edytor pliku w panelu podglądu czatu: numery linii, JetBrains Mono bez ligatur, Tab = 4 spacje.
+
+    WHY: prośba użytkownika (2026-12-08) - pliki z katalogu roboczego nie tylko do podglądu, ale do
+         poprawiania; QPlainTextEdit wystarcza (bez podświetlania składni - prostota), numery linii
+         rysowane obok jak w zwykłych edytorach. Kolory numerów z theme.qss (qproperty).
+    """
+    kolorNumerow = _wlasciwosc_koloru("kolorNumerow", "#6b737d")
+    tloNumerow = _wlasciwosc_koloru("tloNumerow", "#15181b")
+
+    def __init__(self):
+        self._kolory = {}
+        super().__init__()
+        self.setObjectName("codeEditor")
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._numery = _NumeryLinii(self)
+        self.blockCountChanged.connect(self._dopasuj_margines)
+        self.updateRequest.connect(self._przewin_numery)
+        self._dopasuj_margines()
+
+    def showEvent(self, zdarzenie):
+        super().showEvent(zdarzenie)
+        # WHY: bez ligatur (jak kod w czacie) - "->" czy "!=" mają być widoczne dokładnie tak, jak w pliku;
+        #      po nałożeniu stylu, bo QSS ustawia czcionkę
+        czcionka = self.font()
+        czcionka.setStyleStrategy(QFont.StyleStrategy.PreferNoShaping)
+        self.setFont(czcionka)
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
+        self._dopasuj_margines()
+
+    def keyPressEvent(self, zdarzenie):
+        # WHY: Tab wstawia 4 spacje - w większości projektów tak się wcina; Shift+Tab przechodzi dalej jak zwykle
+        if zdarzenie.key() == Qt.Key.Key_Tab and not zdarzenie.modifiers() and not self.isReadOnly():
+            self.insertPlainText("    ")
+            return
+        super().keyPressEvent(zdarzenie)
+
+    def szerokosc_numerow(self):
+        cyfry = len(str(max(1, self.blockCount())))
+        return 16 + self.fontMetrics().horizontalAdvance("9") * max(2, cyfry)
+
+    def _dopasuj_margines(self, _ile=0):
+        self.setViewportMargins(self.szerokosc_numerow(), 0, 0, 0)
+
+    def _przewin_numery(self, prostokat, dy):
+        if dy:
+            self._numery.scroll(0, dy)
+        else:
+            self._numery.update(0, prostokat.y(), self._numery.width(), prostokat.height())
+
+    def resizeEvent(self, zdarzenie):
+        super().resizeEvent(zdarzenie)
+        r = self.contentsRect()
+        self._numery.setGeometry(QRect(r.left(), r.top(), self.szerokosc_numerow(), r.height()))
+
+    def rysuj_numery(self, zdarzenie):
+        malarz = QPainter(self._numery)
+        malarz.fillRect(zdarzenie.rect(), self.tloNumerow)
+        malarz.setPen(self.kolorNumerow)
+        malarz.setFont(self.font())
+        blok = self.firstVisibleBlock()
+        numer = blok.blockNumber()
+        gora = round(self.blockBoundingGeometry(blok).translated(self.contentOffset()).top())
+        wysokosc = round(self.blockBoundingRect(blok).height())
+        while blok.isValid() and gora <= zdarzenie.rect().bottom():
+            if blok.isVisible() and gora + wysokosc >= zdarzenie.rect().top():
+                malarz.drawText(0, gora, self._numery.width() - 8, self.fontMetrics().height(),
+                                Qt.AlignmentFlag.AlignRight, str(numer + 1))
+            blok = blok.next()
+            gora += wysokosc
+            wysokosc = round(self.blockBoundingRect(blok).height()) if blok.isValid() else wysokosc
+            numer += 1
+
+
+class DialogPodsumowania(QDialog):
+    """"Podsumuj" pamięć projektu - nowa treść AGENTS.md od modelu do zatwierdzenia.
+
+    WHY: program prosi model o podsumowanie, ale nic nie zapisuje bez zgody; "Popraw" otwiera nową
+         wersję w edytorze podglądu (self.wybor: "zapisz" / "popraw" / None = odrzucono).
+    """
+
+    def __init__(self, stara, nowa, parent=None):
+        super().__init__(parent)
+        self.wybor = None
+        self.setWindowTitle(_("Podsumowanie do {plik}").format(plik=PLIK_PAMIECI))
+        self.resize(760, 560)
+        uk = QVBoxLayout(self)
+        uk.setSpacing(10)
+        uk.addWidget(_etykieta(_("Podsumowanie do {plik}").format(plik=PLIK_PAMIECI), "h3"))
+        uk.addWidget(WidokRoznicy(roznica_zmiany({"sciezka": PLIK_PAMIECI, "stara": stara or None, "nowa": nowa})), 1)
+        przyciski = QHBoxLayout()
+        odrzuc = QPushButton(_("Odrzuć"))
+        odrzuc.clicked.connect(self.reject)
+        przyciski.addWidget(odrzuc)
+        przyciski.addStretch(1)
+        popraw = QPushButton(_("Popraw"))
+        popraw.setToolTip(_("Otwórz nową wersję w edytorze po prawej - poprawisz ją i zapiszesz sam"))
+        popraw.clicked.connect(lambda: self._wybierz("popraw"))
+        przyciski.addWidget(popraw)
+        zapisz = QPushButton(_("Zapisz"))
+        zapisz.setObjectName("primary")
+        zapisz.setDefault(True)
+        zapisz.clicked.connect(lambda: self._wybierz("zapisz"))
+        przyciski.addWidget(zapisz)
+        uk.addLayout(przyciski)
+
+    def _wybierz(self, wybor):
+        self.wybor = wybor
+        self.accept()
 
 
 class DialogZmianyPliku(QDialog):
@@ -5310,9 +6346,251 @@ class DialogNarzedziaMcp(QDialog):
         uk.addLayout(przyciski)
 
 
+class ObszarDoTresci(QScrollArea):
+    """QScrollArea, który chce dokładnie tyle wysokości, ile ma treść (przewija się tylko przy braku miejsca).
+
+    WHY: zwykły QScrollArea podaje stały, mały sizeHint - w kolumnie z listą rozmów zabierałby
+         przypadkową wysokość zamiast "tyle, ile trzeba".
+    """
+
+    def setWidget(self, widget):
+        super().setWidget(widget)
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obiekt, zdarzenie):
+        # WHY: QScrollArea nie mówi układowi, że treść urosła (style, model, ramka katalogu) -
+        #      bez tego kolumna liczyła ze starą wysokością i karta przewijała się mimo wolnego miejsca
+        if obiekt is self.widget() and zdarzenie.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obiekt, zdarzenie)
+
+    def sizeHint(self):
+        tresc = self.widget().sizeHint() if self.widget() else QSize(0, 0)
+        return QSize(tresc.width(), tresc.height() + 2 * self.frameWidth())
+
+    def minimumSizeHint(self):
+        return QSize(0, 160)
+
+
+class DialogNowyProjekt(QDialog):
+    """Nowa rozmowa od razu w katalogu roboczym - z trybem zapisu i dostępem (internet, konsola, MCP).
+
+    WHY: decyzja użytkownika (2026-12-08): zwykła "Nowa rozmowa" zostaje jednym kliknięciem, a to okno
+         jest dla pracy nad projektem - wszystko, co trzeba ustawić, w jednym miejscu.
+    """
+
+    def __init__(self, katalog=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(_("Nowy projekt"))
+        self.resize(620, 0)
+        uk = QVBoxLayout(self)
+        uk.setSpacing(10)
+        uk.addWidget(_etykieta(_("Nowy projekt"), "h3"))
+        opis = _etykieta(_("Nowa rozmowa, w której model pracuje na plikach w wybranym katalogu. Wszystko zmienisz "
+                           "później w panelu \"Dostęp w tej rozmowie\"."), "muted")
+        opis.setWordWrap(True)
+        uk.addWidget(opis)
+        uk.addWidget(QLabel(_("Nazwa projektu")))
+        # WHY: nazwa = tytuł rozmowy na liście (prośba użytkownika); bez wpisanej - nazwa folderu
+        self.pole_nazwa = QLineEdit()
+        self.pole_nazwa.setPlaceholderText(_("np. nazwa folderu projektu"))
+        self._nazwa_wpisana = False
+        self.pole_nazwa.textEdited.connect(lambda t: setattr(self, "_nazwa_wpisana", bool(t.strip())))
+        uk.addWidget(self.pole_nazwa)
+        uk.addWidget(QLabel(_("Katalog roboczy")))
+        wiersz = QHBoxLayout()
+        self.pole_katalog = QLineEdit(katalog or "")
+        self.pole_katalog.setPlaceholderText(_("Wybierz folder projektu..."))
+        self.pole_katalog.textChanged.connect(self._sprawdz)
+        wiersz.addWidget(self.pole_katalog, 1)
+        wybierz = QPushButton(_("Wybierz..."))
+        wybierz.clicked.connect(self._wybierz)
+        wiersz.addWidget(wybierz)
+        uk.addLayout(wiersz)
+        uk.addWidget(QLabel(_("Zapis plików")))
+        self.combo_zapis = QComboBox()
+        self.combo_zapis.addItem(_("Jak w Ustawieniach ({tryb})").format(
+            tryb=MainWindow._nazwa_trybu_zapisu(tryb_zapisu_domyslny()).lower()), None)
+        for tryb in TRYBY_ZAPISU:
+            self.combo_zapis.addItem(MainWindow._nazwa_trybu_zapisu(tryb), tryb)
+        uk.addWidget(self.combo_zapis)
+
+        def przelacznik(tytul, opis, dostepny=True):
+            rzad = QHBoxLayout()
+            lbl = QLabel(tytul)
+            lbl.setToolTip(opis)
+            lbl.setEnabled(dostepny)
+            rzad.addWidget(lbl, 1)
+            sw = Przelacznik(tytul, maly=True)
+            sw.setObjectName("accessSwitch")
+            sw.setToolTip(opis)
+            sw.setEnabled(dostepny)
+            rzad.addWidget(sw)
+            uk.addLayout(rzad)
+            return sw
+
+        uk.addSpacing(4)
+        self.sw_internet = przelacznik(_("Internet"), _("Wyszukiwanie w odpowiedziach i sieć dla poleceń w konsoli"))
+        powod = konsola_niedostepna()
+        self.sw_konsola = przelacznik(_("Konsola"), powod or _(
+            "Model może uruchamiać polecenia (testy, budowanie, git) w katalogu roboczym - w piaskownicy i zawsze "
+            "po Twojej zgodzie."), powod is None)
+        serwery = [x["nazwa"] for x in serwery_mcp() if x["wlaczony"]]
+        self.sw_mcp = przelacznik(_("Serwery MCP"), ", ".join(serwery) if serwery else _(
+            "Brak włączonych serwerów MCP - dodasz je w Ustawieniach (karta \"Czat\", \"Serwery MCP\")."),
+            bool(serwery))
+        self.sw_pamiec = przelacznik(_("Pamięć projektu ({plik})").format(plik=PLIK_PAMIECI), _(
+            "Model czyta {plik} przy każdej odpowiedzi i sam dopisuje w nim ustalenia, strukturę i historię "
+            "projektu - nowa rozmowa w tym katalogu zaczyna z całą wiedzą.").format(plik=PLIK_PAMIECI))
+        self.sw_pamiec.setChecked(True)   # WHY: domyślnie włączona (decyzja użytkownika)
+        przyciski = QHBoxLayout()
+        przyciski.addStretch(1)
+        anuluj = QPushButton(_("Anuluj"))
+        anuluj.clicked.connect(self.reject)
+        przyciski.addWidget(anuluj)
+        self.btn_start = QPushButton(_("Rozpocznij"))
+        self.btn_start.setObjectName("primary")
+        self.btn_start.setDefault(True)
+        self.btn_start.clicked.connect(self.accept)
+        przyciski.addWidget(self.btn_start)
+        uk.addSpacing(6)
+        uk.addLayout(przyciski)
+        self._sprawdz()
+
+    def _wybierz(self):
+        katalog = QFileDialog.getExistingDirectory(self, _("Katalog roboczy dla czatu"),
+                                                   self.pole_katalog.text() or str(Path.home()))
+        if katalog:
+            self.pole_katalog.setText(katalog)
+
+    def _sprawdz(self):
+        # WHAT: "Rozpocznij" tylko z istniejącym katalogiem; tryb zapisu jak zapamiętany dla tego katalogu.
+        katalog = self.pole_katalog.text().strip()
+        self.btn_start.setEnabled(bool(katalog) and Path(katalog).expanduser().is_dir())
+        if not self._nazwa_wpisana:
+            # WHY: podpowiedź z nazwy folderu, dopóki użytkownik nie wpisze własnej
+            self.pole_nazwa.setText(Path(katalog).expanduser().name if katalog else "")
+        if katalog and Path(katalog).expanduser().is_dir():
+            tryb, wlasny = tryb_zapisu_katalogu(str(Path(katalog).expanduser()))
+            self.combo_zapis.setCurrentIndex(max(0, self.combo_zapis.findData(tryb)) if wlasny else 0)
+
+    @property
+    def katalog(self):
+        return str(Path(self.pole_katalog.text().strip()).expanduser())
+
+    @property
+    def nazwa(self):
+        return self.pole_nazwa.text().strip() or Path(self.katalog).name or self.katalog
+
+    @property
+    def tryb_zapisu(self):
+        return self.combo_zapis.currentData()
+
+    @property
+    def internet(self):
+        return self.sw_internet.isChecked()
+
+    @property
+    def konsola(self):
+        return self.sw_konsola.isEnabled() and self.sw_konsola.isChecked()
+
+    @property
+    def mcp(self):
+        return self.sw_mcp.isEnabled() and self.sw_mcp.isChecked()
+
+    @property
+    def pamiec(self):
+        return self.sw_pamiec.isChecked()
+
+
+class DialogPolecenia(QDialog):
+    """Model chce uruchomić polecenie w katalogu roboczym (konsola) - Uruchom / Odrzuć.
+
+    WHY: zgoda przy KAŻDYM poleceniu, bez "zezwalaj zawsze" (decyzja użytkownika) - polecenia nie da
+         się cofnąć tak jak zmiany pliku. Widać dokładne polecenie, katalog, czy jest internet i czy
+         katalog jest w gicie (bez gita zmian w plikach nie cofniesz).
+    """
+
+    def __init__(self, prosba, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(_("Model chce uruchomić polecenie"))
+        self.resize(720, 0)
+        uk = QVBoxLayout(self)
+        uk.setSpacing(10)
+        uk.addWidget(_etykieta(_("Model chce uruchomić polecenie"), "h3"))
+        if prosba.get("cel"):
+            cel = _etykieta(prosba["cel"], "muted")
+            cel.setWordWrap(True)
+            uk.addWidget(cel)
+        polecenie = QPlainTextEdit(prosba.get("polecenie", ""))
+        polecenie.setObjectName("log")
+        polecenie.setReadOnly(True)
+        # WHY: zwykle jedna linia - pole od 2 do ok. 10 linii, dłuższe polecenie się przewija
+        linie = min(10, max(2, prosba.get("polecenie", "").count("\n") + 2))
+        polecenie.setFixedHeight(polecenie.fontMetrics().lineSpacing() * linie + 16)
+        uk.addWidget(polecenie)
+        katalog = str(prosba.get("katalog", "")).replace(str(Path.home()), "~", 1)
+        opis = _etykieta(_("w katalogu: {katalog} · {siec} · limit {minuty} min").format(
+            katalog=katalog, siec=_("z dostępem do internetu") if prosba.get("siec") else _("bez dostępu do internetu"),
+            minuty=_LIMIT_POLECENIA_S // 60), "muted")
+        opis.setWordWrap(True)
+        opis.setToolTip(_("Polecenie działa w piaskownicy: zapisać może tylko w katalogu roboczym, reszty katalogu "
+                          "domowego nie widzi, a internet ma tylko przy włączonym przełączniku \"Internet\"."))
+        uk.addWidget(opis)
+        if not prosba.get("git"):
+            uwaga = _etykieta(_("Ten katalog nie jest w repozytorium git - zmian w plikach nie cofniesz."), "muted")
+            uwaga.setProperty("state", "warn")
+            uwaga.setWordWrap(True)
+            uk.addWidget(uwaga)
+        # WHAT: wybor = "raz" / "zawsze" (reguła do "Bez pytania") / "nigdy" (do "Zawsze zablokowane") / None.
+        self.wybor = None
+        regula = prosba.get("regula", "")
+        przyciski = QHBoxLayout()
+        odrzuc = QPushButton(_("Odrzuć"))
+        odrzuc.setObjectName("danger")
+        odrzuc.clicked.connect(self.reject)
+        przyciski.addWidget(odrzuc)
+        if regula:
+            blokuj = QPushButton(_("Blokuj: {regula}").format(regula=regula))
+            blokuj.setToolTip(_("Odrzuć i od teraz odmawiaj bez pytania poleceniom zaczynającym się od \"{regula}\" "
+                                "(Ustawienia, karta \"Czat\", \"Konsola\")").format(regula=regula))
+            blokuj.clicked.connect(lambda: self._wybierz("nigdy"))
+            blokuj.setAutoDefault(False)
+            przyciski.addWidget(blokuj)
+        przyciski.addStretch(1)
+        if regula:
+            zawsze = QPushButton(_("Zawsze pozwalaj: {regula}").format(regula=regula))
+            zawsze.setEnabled(bool(prosba.get("proste")))
+            zawsze.setToolTip(_("Uruchom i od teraz pozwalaj bez pytania na polecenia zaczynające się od \"{regula}\" "
+                                "(Ustawienia, karta \"Czat\", \"Konsola\")").format(regula=regula)
+                              if prosba.get("proste") else
+                              _("Polecenia z ; | & > < albo $(...) zawsze wymagają zgody - po takich znakach dalej może "
+                                "być wszystko."))
+            zawsze.clicked.connect(lambda: self._wybierz("zawsze"))
+            zawsze.setAutoDefault(False)
+            przyciski.addWidget(zawsze)
+        uruchom = QPushButton(_("Uruchom polecenie"))
+        uruchom.setObjectName("primary")
+        # WHY: BEZ przycisku domyślnego - Enter wciśnięty odruchowo (np. w trakcie pisania) nie może
+        #      uruchomić polecenia; Escape = Odrzuć
+        uruchom.setAutoDefault(False)
+        odrzuc.setAutoDefault(False)
+        uruchom.clicked.connect(lambda: self._wybierz("raz"))
+        przyciski.addWidget(uruchom)
+        uk.addLayout(przyciski)
+
+    def _wybierz(self, wybor):
+        self.wybor = wybor
+        if wybor == "nigdy":
+            self.reject()
+        else:
+            self.accept()
+
+
 class WidokCzatu(QTextBrowser):
     akcja = pyqtSignal(str)  # "ponow" / "popraw" - ikony przy ostatniej wiadomości
     plik = pyqtSignal(str)   # ścieżka pliku zapisanego przez model (względna) - otwórz podgląd
+    przerysuj = pyqtSignal()  # rozwinięto / zwinięto wynik polecenia - okno rysuje rozmowę od nowa
 
     """Rozmowa na ekranie "Czat": nagłówek (kto mówi) i dymek z treścią.
 
@@ -5344,6 +6622,8 @@ class WidokCzatu(QTextBrowser):
         self._kody = {}  # WHY: treść bloków kodu pod linkami "Kopiuj kod" (kopiuj:<numer>)
         self._dymki = {}  # WHY: opis ikony pod jej adresem - QTextBrowser sam dymków nie pokazuje
         self._pliki_linki = {}  # WHY: ścieżki plików pod linkami "plik:<numer>" (podgląd)
+        self._wyniki_linki = {}  # WHY: krok polecenia pod linkiem "wynik:<numer>" (rozwiń / zwiń)
+        self._rozwiniete = set()  # WHY: id kroków z rozwiniętym wynikiem - przeżywa przerysowanie rozmowy
         self.ensurePolished()
 
     def _przewin(self, wartosc, na_dole, do_dolu=False):
@@ -5364,6 +6644,7 @@ class WidokCzatu(QTextBrowser):
         self._kody = {}
         self._dymki = {}
         self._pliki_linki = {}
+        self._wyniki_linki = {}
         if not wiadomosci:
             c = QTextCursor(self.document())
             format_bloku = QTextBlockFormat()
@@ -5402,6 +6683,11 @@ class WidokCzatu(QTextBrowser):
             self.akcja.emit(url.path())
         elif url.scheme() == "plik":
             self.plik.emit(self._pliki_linki.get(url.path(), ""))
+        elif url.scheme() == "wynik":
+            krok = self._wyniki_linki.get(url.path())
+            if krok is not None:
+                self._rozwiniete ^= {id(krok)}
+                self.przerysuj.emit()
         elif url.scheme() == "kopiuj":
             QApplication.clipboard().setText(self._kody.get(url.path(), ""))
             QToolTip.showText(QCursor.pos(), _("Skopiowano do schowka"), self)
@@ -5529,8 +6815,23 @@ class WidokCzatu(QTextBrowser):
         # WHAT: kroki pracy na plikach (katalog roboczy) - widać, co model przeczytał i zmienił
         if w.get("narzedzia"):
             for krok in w["narzedzia"]:
-                kolor = self.kolorBledu if krok.get("stan") in ("blad", "odrzucono") else self.kolorWyciszony
-                c.insertText("› " + opis_kroku(krok) + "\n", self._znaki(kolor, kursywa=True))
+                kolor = self.kolorBledu if krok.get("stan") in ("blad", "odrzucono", "zablokowano") else self.kolorWyciszony
+                c.insertText("› " + opis_kroku(krok), self._znaki(kolor, kursywa=True))
+                rozwiniety = False
+                if krok.get("nazwa") == "run_command" and "wyjscie" in krok:
+                    # WHAT: wynik polecenia w samej rozmowie - blok kodu "$ polecenie" + wyjście, rozwijany
+                    #       i zwijany linkiem (prośba użytkownika 2026-12-08: zamiast panelu z prawej)
+                    numer = str(len(self._wyniki_linki))
+                    self._wyniki_linki[numer] = krok
+                    rozwiniety = id(krok) in self._rozwiniete
+                    link = self._znaki(self.kolorLinku, kursywa=True)
+                    link.setAnchor(True)
+                    link.setAnchorHref(f"wynik:{numer}")
+                    c.insertText("  ·  ", self._znaki(self.kolorWyciszony))
+                    c.insertText("▾ " + _("zwiń wynik") if rozwiniety else "▸ " + _("pokaż wynik"), link)
+                c.insertText("\n", self._znaki(kolor))
+                if rozwiniety:
+                    self._wstaw_wynik_polecenia(c, krok)
             c.insertText("\n")
         # WHY: wywołanie narzędzia (np. zapis długiego pliku) Ollama oddaje dopiero w całości -
         #      model generuje go kilka minut bez żadnego tekstu (zgłoszenie użytkownika: wyglądało
@@ -5606,6 +6907,26 @@ class WidokCzatu(QTextBrowser):
                 tekst += f"  {sekundy} s"
             c.insertText(tekst, self._znaki(self.kolorWyciszony, kursywa=True))
         self._styl_kodu(ramka)
+
+    def _wstaw_wynik_polecenia(self, c, krok):
+        # WHAT: "$ polecenie" i jego wyjście jako blok kodu (tło, JetBrains Mono, "Kopiuj kod" - _styl_kodu).
+        # WHY:  bloki o stałej szerokości znaków _styl_kodu rozpoznaje jak kod z Markdownu; w rozmowie
+        #       najwyżej ok. 30 tys. znaków (początek + koniec), żeby długi log nie przycinał przewijania.
+        wyjscie = krok.get("wyjscie", "").rstrip() or _("(polecenie nic nie wypisało)")
+        tekst = "$ " + " ".join(krok.get("sciezka", "").split()) + "\n" + _skroc_srodek(wyjscie, 30000)
+        f_bloku = QTextBlockFormat()
+        f_bloku.setNonBreakableLines(True)
+        f_znaku = QTextCharFormat()
+        f_znaku.setFontFixedPitch(True)
+        f_znaku.setForeground(self.kolorModelu)
+        for nr, linia in enumerate(tekst.split("\n")):
+            if nr:
+                c.insertBlock(f_bloku, f_znaku)
+            else:
+                c.setBlockFormat(f_bloku)
+                c.setBlockCharFormat(f_znaku)
+            c.insertText(linia, f_znaku)
+        c.insertBlock(QTextBlockFormat(), self._znaki(self.kolorWyciszony))
 
     def _wstaw_zalaczniki(self, c, zalaczniki, po_tekscie):
         # WHAT: miniatury zdjęć (do 260 px) i nazwy plików tekstowych w dymku pytania.
@@ -5721,6 +7042,7 @@ class Paleta(QWidget):
     bocznyWybrany = _wlasciwosc_koloru("bocznyWybrany", "#808080")
     ok = _wlasciwosc_koloru("ok", "#808080")
     kawa = _wlasciwosc_koloru("kawa", "#808080")  # WHY: kolor akcentu buycoffee.to (link wsparcia)
+    uwaga = _wlasciwosc_koloru("uwaga", "#808080")  # WHY: pliki zmienione w rozmowie (drzewo plików)
 
     def __init__(self):
         super().__init__()
@@ -5739,6 +7061,11 @@ _IKONY_SVG = {
     "router": '<path d="M4 7h14l-3-3M20 17H6l3 3"/>',
     "modele": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     "dziennik": '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>',
+    "plik": '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>',
+    # WHY: GitHub jako kontur jak reszta ikon - kształt z zestawu Feather Icons (MIT)
+    "github": '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 '
+              '5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 '
+              '5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>',
     # WHY: kubek z ramki "Postaw mi kawę" na stronie projektu (przesunięty o 1 w dół: tam viewBox 24x22)
     "kawa": '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/>'
             '<path d="M7 3v3M10 3v3M13 3v3"/>',
@@ -5754,8 +7081,16 @@ _IKONY_SVG = {
     "edytuj": '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     "czat": '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
     "folder": '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
-    "internet": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-    "wtyczka": '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
+    # WHAT: ikony paska wbudowanego okna wyboru pliku/katalogu Qt (StylIkonQt niżej)
+    "wstecz": '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+    "dalej": '<path d="M5 12h14M12 5l7 7-7 7"/>',
+    "wyzej": '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    "folder_nowy": '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 '
+                   '1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v6M9 13.5h6"/>',
+    "lista": '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    "szczegoly": '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+    "komputer": '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    "uchwyt": '<path d="M21 9L9 21M21 15l-6 6"/>',   # WHY: róg zmiany rozmiaru okna (QSizeGrip)
     "spinacz": '<path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.6 1.6 0 0 1-2.3-2.3L15 7.5"/>',
     "zamknij": '<path d="M6 6l12 12M18 6L6 18"/>',
     # WHAT: stan modelu w tabeli hosta - kość RAM (wczytany do pamięci) i dysk (tylko na dysku)
@@ -5794,23 +7129,70 @@ def ikona(nazwa, kolor, kolor_wybrany=None, rozmiar=18, grubosc=2.0):
     return wynik
 
 
+class StylIkonQt(QProxyStyle):
+    """Jasne ikony programu dla wbudowanych okien Qt (wybór pliku/katalogu, pytania)."""
+    # WHY: PyQt6 z pip i AppImage nie mają wtyczki KDE: zamiast okna KDE jest okno Qt, a Qt nie widzi
+    #      motywu ikon systemu i rysuje swoje ciemne ikony - na ciemnym tle programu ich nie widać
+    #      (zgłoszenie użytkownika 2026-12-08: "nie widać przycisków" wyżej / wstecz). Własne SVG
+    #      działają na każdym pulpicie, także bez motywu breeze-dark.
+    _IKONY = {
+        QStyle.StandardPixmap.SP_ArrowBack: "wstecz", QStyle.StandardPixmap.SP_ArrowLeft: "wstecz",
+        QStyle.StandardPixmap.SP_FileDialogBack: "wstecz",
+        QStyle.StandardPixmap.SP_ArrowForward: "dalej", QStyle.StandardPixmap.SP_ArrowRight: "dalej",
+        QStyle.StandardPixmap.SP_FileDialogToParent: "wyzej", QStyle.StandardPixmap.SP_ArrowUp: "wyzej",
+        QStyle.StandardPixmap.SP_FileDialogNewFolder: "folder_nowy",
+        QStyle.StandardPixmap.SP_FileDialogListView: "lista",
+        QStyle.StandardPixmap.SP_FileDialogDetailedView: "szczegoly",
+        QStyle.StandardPixmap.SP_ComputerIcon: "komputer", QStyle.StandardPixmap.SP_DesktopIcon: "komputer",
+        QStyle.StandardPixmap.SP_DirIcon: "folder", QStyle.StandardPixmap.SP_DirOpenIcon: "folder",
+        QStyle.StandardPixmap.SP_DirClosedIcon: "folder", QStyle.StandardPixmap.SP_DirLinkIcon: "folder",
+        QStyle.StandardPixmap.SP_DirHomeIcon: "folder",
+        QStyle.StandardPixmap.SP_FileIcon: "plik", QStyle.StandardPixmap.SP_FileLinkIcon: "plik",
+        QStyle.StandardPixmap.SP_DriveHDIcon: "dysk", QStyle.StandardPixmap.SP_DriveNetIcon: "dysk",
+    }
+
+    def __init__(self, klucz):
+        super().__init__(klucz)
+        self._gotowe = {}
+
+    def styleHint(self, wskazowka, opcje=None, widzet=None, zwrot=None):
+        # WHY: ikony na przyciskach okien ("Wybierz", "Anuluj") były ledwo widoczne - reszta programu
+        #      ma przyciski bez ikon, więc tu też bez nich
+        if wskazowka == QStyle.StyleHint.SH_DialogButtonBox_ButtonsHaveIcons:
+            return 0
+        return super().styleHint(wskazowka, opcje, widzet, zwrot)
+
+    def standardIcon(self, rodzaj, opcje=None, widzet=None):
+        nazwa = self._IKONY.get(rodzaj)
+        if nazwa is None or PALETA is None:
+            return super().standardIcon(rodzaj, opcje, widzet)
+        if nazwa not in self._gotowe:
+            # WHY: foldery w kolorze tekstu, reszta jak przyciski paska; Disabled = przyciemniona
+            #      przez Qt (np. "dalej" bez historii)
+            self._gotowe[nazwa] = ikona(nazwa, PALETA.tekst, rozmiar=16, grubosc=1.8)
+        return self._gotowe[nazwa]
+
+
 class Przelacznik(QAbstractButton):
     """Przełącznik ON/OFF z makiet - QSS nie umie go narysować (Wyglad/CLAUDE.md)."""
     kolorWlaczony = _wlasciwosc_koloru("kolorWlaczony", "#3daee9")
     kolorWylaczony = _wlasciwosc_koloru("kolorWylaczony", "#444c56")
     kolorGalki = _wlasciwosc_koloru("kolorGalki", "#ffffff")
 
-    def __init__(self, opis="", parent=None):
+    def __init__(self, opis="", parent=None, maly=False):
         super().__init__(parent)
         self._kolory = {}
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(44, 24)
+        # WHY: maly=True - zwarta karta czatu (dużo przełączników w wąskiej kolumnie; prośba użytkownika
+        #      2026-12-08: "trochę za duże"); reszta okna zostaje przy rozmiarze z makiet
+        self._rozmiar = QSize(34, 18) if maly else QSize(44, 24)
+        self.setFixedSize(self._rozmiar)
         self.setAccessibleName(opis)
         self.setToolTip(opis)
 
     def sizeHint(self):
-        return QSize(44, 24)
+        return self._rozmiar
 
     def ustaw_cicho(self, wlaczony):
         # WHY: stan z odświeżania nie może udawać kliknięcia użytkownika
@@ -5826,9 +7208,11 @@ class Przelacznik(QAbstractButton):
             malarz.setOpacity(0.4)
         malarz.setPen(Qt.PenStyle.NoPen)
         malarz.setBrush(self.kolorWlaczony if self.isChecked() else self.kolorWylaczony)
-        malarz.drawRoundedRect(QRectF(0, 0, 44, 24), 12, 12)
+        szer, wys = self._rozmiar.width(), self._rozmiar.height()
+        malarz.drawRoundedRect(QRectF(0, 0, szer, wys), wys / 2, wys / 2)
         malarz.setBrush(self.kolorGalki)
-        malarz.drawEllipse(QRectF(23 if self.isChecked() else 3, 3, 18, 18))
+        galka = wys - 6  # WHY: gałka z marginesem 3 px, jak w makiecie
+        malarz.drawEllipse(QRectF(szer - galka - 3 if self.isChecked() else 3, 3, galka, galka))
 
 
 class Pierscien(QWidget):
@@ -6208,12 +7592,16 @@ class KartaModelu(QFrame):
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 16, 16, 16)
         v.setSpacing(10)
+        # WHY: stała wysokość - karty w rzędzie mają być równe i zwarte; wcześniej rozciągnięty
+        #      wiersz siatki (zgłoszenie użytkownika) robił z jednej karty wysoki pusty kafel.
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         gora = QHBoxLayout()
-        nazwa = _etykieta("", "mono")
+        # WHY: skracana do szerokości karty (środkiem) - karty zmieniają szerokość razem z oknem
+        nazwa = EtykietaSkracana(tryb=Qt.TextElideMode.ElideMiddle)
+        nazwa.setProperty("role", "mono")
         nazwa.setObjectName("modelName")
         pelna = model["nazwa"]
-        nazwa.setText(QFontMetrics(QFont("JetBrains Mono")).elidedText(
-            _skroc_nazwe_modelu_hf(pelna), Qt.TextElideMode.ElideMiddle, 230))
+        nazwa.setText(_skroc_nazwe_modelu_hf(pelna))
         nazwa.setToolTip(_zbuduj_tooltip_modelu({
             "name": pelna, "family": model["rodzina"], "parameter_size": model["parametry"],
             "quantization_level": model["kwantyzacja"], "modified_at": model["modified_at"],
@@ -6244,7 +7632,6 @@ class KartaModelu(QFrame):
             hosty.addWidget(chip)
         hosty.addStretch(1)
         v.addLayout(hosty)
-        v.addStretch(1)
 
         akcje = QHBoxLayout()
         akcje.setSpacing(6)
@@ -7094,8 +8481,11 @@ def _wiadomosc_dla_strony(w):
         wynik["zalaczniki"] = [{"nazwa": z.get("nazwa", ""), "typ": z.get("typ", ""), "url": z.get("url"),
                                 "rozmiar": z.get("rozmiar")} for z in list(w["zalaczniki"])]
     if w.get("narzedzia"):
+        # WHY: wyjście polecenia NIE idzie strumieniem (do 100 KB na krok, kilka razy na sekundę) -
+        #      tylko znacznik; całość strona pobiera na żądanie z /api/wynik
         wynik["narzedzia"] = [{"opis": opis_kroku(k), "stan": k.get("stan", "ok"), "nazwa": k.get("nazwa", ""),
-                               "sciezka": k.get("sciezka", "")} for k in list(w["narzedzia"])]
+                               "sciezka": k.get("sciezka", ""), "wynik": "wyjscie" in k, "nowy": bool(k.get("nowy"))}
+                              for k in list(w["narzedzia"])]
     return wynik
 
 
@@ -7108,7 +8498,8 @@ class OdpowiedzWWW:
          czyta postęp przez /api/strumien - wersja rośnie przy każdej zmianie.
     """
 
-    def __init__(self, serwer, id_rozmowy, dane, model, host, myslenie, szukaj, katalog=None, mcp=False):
+    def __init__(self, serwer, id_rozmowy, dane, model, host, myslenie, szukaj, katalog=None, mcp=False,
+                 konsola=False):
         self.serwer = serwer
         self.id = id_rozmowy
         self.dane = dane                    # WHY: cała rozmowa z pliku; ostatnia wiadomość = pytanie
@@ -7116,6 +8507,7 @@ class OdpowiedzWWW:
         self.myslenie, self.szukaj = myslenie, szukaj
         self.katalog = katalog              # WHY: katalog roboczy = model dostaje narzędzia do plików
         self.mcp = mcp                      # WHY: narzędzia z włączonych serwerów MCP
+        self.konsola = konsola              # WHY: polecenia w katalogu roboczym (run_command)
         self.warunek = threading.Condition()
         self.wersja = 0
         self.koniec = False
@@ -7181,6 +8573,15 @@ class OdpowiedzWWW:
         # WHY:  wołane w wątku odpowiedzi tuż przed tym, jak CzatWorker zaczyna czekać na decyzję;
         #       pytanie siedzi w wiadomości (strumień), więc przeglądarka, która się rozłączyła,
         #       po powrocie znowu je pokaże. Decyzja przychodzi przez /api/zgoda (metoda zgoda()).
+        if zmiana.get("konsola"):
+            # WHAT: polecenie do zatwierdzenia - zawsze pytanie w przeglądarce (Uruchom / Odrzuć)
+            self._nr_prosby += 1
+            self.ostatnia["_prosba"] = {"nr": self._nr_prosby, "konsola": True, "polecenie": zmiana["polecenie"],
+                                        "katalog": zmiana["katalog"], "siec": zmiana["siec"], "cel": zmiana["cel"],
+                                        "git": zmiana["git"], "limit": _LIMIT_POLECENIA_S // 60,
+                                        "regula": zmiana.get("regula", ""), "proste": zmiana.get("proste", False)}
+            self._zmiana()
+            return
         if zmiana.get("mcp"):
             # WHAT: narzędzie MCP do zatwierdzenia - zawsze pytanie w przeglądarce (Zezwól / Odrzuć)
             self._nr_prosby += 1
@@ -7205,10 +8606,20 @@ class OdpowiedzWWW:
         prosba = self.ostatnia.get("_prosba")
         if not prosba or prosba["nr"] != nr or self._worker is None:
             return False
+        if prosba.get("konsola"):
+            # WHAT: "zawsze" / "nigdy" = reguła do listy w Ustawieniach (jak przyciski w oknie programu)
+            if wybor == "zawsze" and not prosba.get("proste"):
+                wybor = "raz"  # WHY: złożone polecenie nie może trafić na listę "bez pytania"
+            if wybor in ("zawsze", "nigdy") and prosba.get("regula"):
+                dodaj_regule_konsoli("bez_pytania" if wybor == "zawsze" else "zablokowane", prosba["regula"])
+            self.ostatnia.pop("_prosba", None)
+            self._zmiana()
+            self._worker.odpowiedz_na_zapis(wybor in ("raz", "zawsze"))
+            return True
         if prosba.get("mcp"):
             self.ostatnia.pop("_prosba", None)
             self._zmiana()
-            self._worker.odpowiedz_na_zapis(wybor is not None)
+            self._worker.odpowiedz_na_zapis(wybor in ("raz", "sesja", "zawsze"))
             return True
         tryb, _wlasny = tryb_zapisu_katalogu(self.katalog)
         # WHY: tryb "raz na sesję" - pierwsza zgoda otwiera zapis bez pytania do zamknięcia programu
@@ -7297,14 +8708,18 @@ class OdpowiedzWWW:
             if self.szukaj and zrodlo != "wylaczone":
                 # WHY: do zapytań sam tekst pytania - bez treści dołączonych stron
                 wyszukiwanie = {"zrodlo": zrodlo, "pytanie": pytanie.get("tresc", ""),
-                                "emb": model_embeddingow(self.serwer.modele(), self.host["adres"])}
-                self._etap(_("Układam zapytania do wyszukiwarki..."))
+                                "emb": model_embeddingow(self.serwer.modele(), self.host["adres"]),
+                                "narzedzie": "tools" in self.model.get("mozliwosci", [])}
+                if not wyszukiwanie["narzedzie"]:
+                    self._etap(_("Układam zapytania do wyszukiwarki..."))
             dokumenty = dokumenty_rozmowy(czat)
             if dokumenty:
                 self.ostatnia["szuka"] = True
             if not self._anuluj:
+                # WHY: self.szukaj = przełącznik "Internet" - też sieć dla poleceń w konsoli
                 worker = CzatWorker(self.host["adres"], self.model["nazwa"], historia_dla_modelu(czat), dokumenty,
-                                    parametr_myslenia(self.model, self.myslenie), wyszukiwanie, self.katalog, self.mcp)
+                                    parametr_myslenia(self.model, self.myslenie), wyszukiwanie, self.katalog, self.mcp,
+                                    self.konsola, self.szukaj, dostep_rozmowy(self.dane)["pamiec"])
                 bezposrednio = Qt.ConnectionType.DirectConnection
                 for sygnal, slot in ((worker.fragment, self._fragment), (worker.ladowanie, self._ladowanie),
                                      (worker.etap, self._etap), (worker.zrodla_www, self._zrodla_www),
@@ -7401,7 +8816,7 @@ class SerwerCzatu(QObject):
         with self._blokada:
             return self._odpowiedzi.get(id_rozmowy)
 
-    def rozpocznij(self, id_rozmowy, dane, model, host, myslenie, szukaj, katalog=None, mcp=False):
+    def rozpocznij(self, id_rozmowy, dane, model, host, myslenie, szukaj, katalog=None, mcp=False, konsola=False):
         # WHAT: zapisuje rozmowę z pytaniem i startuje odpowiedź; False = w tej rozmowie
         #       właśnie pisze ktoś inny.
         # WHY:  zapis PRZED startem wątku - potem wątek zmienia te same słowniki; pytanie od
@@ -7409,7 +8824,7 @@ class SerwerCzatu(QObject):
         if not zajmij_rozmowe(id_rozmowy, "www"):
             return False
         self.zapisz(id_rozmowy, dane)
-        odp = OdpowiedzWWW(self, id_rozmowy, dane, model, host, myslenie, szukaj, katalog, mcp)
+        odp = OdpowiedzWWW(self, id_rozmowy, dane, model, host, myslenie, szukaj, katalog, mcp, konsola)
         with self._blokada:
             self._odpowiedzi[id_rozmowy] = odp
         odp.start()
@@ -7455,7 +8870,8 @@ class SerwerCzatu(QObject):
         try:
             zapisz_rozmowe(id_rozmowy, dane.get("utworzono") or time.time(), dane["wiadomosci"],
                            dane.get("model", ""), dane.get("host", ""),
-                           dane.get("tytul") if dane.get("tytul_wlasny") else None, dane.get("katalog"))
+                           dane.get("tytul") if dane.get("tytul_wlasny") else None, dane.get("katalog"),
+                           dane.get("dostep"))
         except OSError as e:
             self.wpis.emit(_("Nie udało się zapisać rozmowy: {blad}").format(blad=e), "BŁĄD")
             return
@@ -7562,9 +8978,9 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
     def _zalogowany(self):
         return not self._wymaga_hasla() or self.serwer.sesja_wazna(self._ciasteczko())
 
-    def _cialo(self):
+    def _cialo(self, maks=_WWW_MAKS_ZAPYTANIA):
         dlugosc = int(self.headers.get("Content-Length") or 0)
-        if dlugosc > _WWW_MAKS_ZAPYTANIA:
+        if dlugosc > maks:
             raise ValueError(_("za duże zapytanie"))
         try:
             dane = json.loads(self.rfile.read(dlugosc) or b"{}")
@@ -7607,9 +9023,14 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
                 return self._json(self._katalogi())
             if sciezka == "/api/plik":
                 return self._json(self._plik(id_rozmowy, (parametry.get("sciezka") or [""])[0],
-                                             (parametry.get("meta") or [""])[0] == "1"))
+                                             (parametry.get("meta") or [""])[0] == "1",
+                                             (parametry.get("katalog") or [""])[0]))
+            if sciezka == "/api/pliki":
+                return self._json(self._pliki((parametry.get("katalog") or [""])[0]))
             if sciezka == "/api/obraz":
                 return self._obraz(id_rozmowy, parametry)
+            if sciezka == "/api/wynik":
+                return self._json(self._wynik_polecenia(id_rozmowy, parametry))
             if sciezka == "/api/strumien":
                 return self._strumien(id_rozmowy)
         except (OSError, ValueError) as e:
@@ -7630,7 +9051,8 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
             except (OSError, ValueError) as e:
                 return self._blad(400, str(e))
         try:
-            dane = self._cialo()
+            # WHY: zapis pliku z edytora niesie cały plik (do 2 MB tekstu, w JSON trochę więcej)
+            dane = self._cialo(_MAKS_EDYCJI_PLIKU * 2 + 65536 if sciezka == "/api/zapisz_plik" else _WWW_MAKS_ZAPYTANIA)
         except ValueError as e:
             return self._blad(400, str(e))
         if sciezka == "/api/zaloguj":
@@ -7655,10 +9077,23 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
                 return self._zmien_nazwe(dane)
             if sciezka == "/api/zgoda":
                 odp = self.serwer.odpowiedz(self._sprawdz_id(dane.get("id")))
-                wybor = dane.get("wybor") if dane.get("wybor") in ("raz", "sesja", "zawsze") else None
+                wybor = dane.get("wybor") if dane.get("wybor") in ("raz", "sesja", "zawsze", "nigdy") else None
                 return self._json({"ok": bool(odp and odp.zgoda(int(dane.get("nr") or 0), wybor))})
             if sciezka == "/api/tryb_zapisu":
                 return self._tryb_zapisu(dane)
+            if sciezka == "/api/dostep":
+                return self._zmien_dostep(dane)
+            if sciezka == "/api/zapisz_plik":
+                return self._zapisz_plik(dane)
+            if sciezka == "/api/podsumuj":
+                return self._podsumuj(dane)
+            if sciezka == "/api/plik_nazwa":
+                katalog = self._katalog_operacji(dane)
+                return self._json({"sciezka": zmien_nazwe_w_katalogu(katalog, str(dane.get("sciezka") or ""),
+                                                                     str(dane.get("nazwa") or ""))})
+            if sciezka == "/api/plik_usun":
+                usun_do_kosza(self._katalog_operacji(dane), str(dane.get("sciezka") or ""))
+                return self._json({"ok": True})
             if sciezka == "/api/usun":
                 return self._usun(dane)
         except (OSError, ValueError) as e:
@@ -7674,7 +9109,8 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         return {"zalogowany": self._zalogowany(), "wymaga_hasla": self._wymaga_hasla(), "jezyk": jezyk,
                 "tlumaczenia": tlumaczenia, "wersja": WERSJA, "nazwa": NAZWA_PROGRAMU,
                 "szukanie": wyszukiwanie_ustawienie("zrodlo", "wylaczone") != "wylaczone",
-                "mcp": [s["nazwa"] for s in serwery_mcp() if s["wlaczony"]]}
+                "mcp": [s["nazwa"] for s in serwery_mcp() if s["wlaczony"]],
+                "konsola": konsola_niedostepna()}  # WHY: None = działa, inaczej powód (dymek przełącznika)
 
     def _zaloguj(self, dane):
         ip = self.client_address[0]
@@ -7725,7 +9161,8 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
 
     def _lista_rozmow(self, szukane):
         szukane = szukane.strip().lower()
-        return {"rozmowy": [{k: r[k] for k in ("id", "tytul", "zmieniono", "model")}
+        return {"rozmowy": [{**{k: r[k] for k in ("id", "tytul", "zmieniono", "model")},
+                             "projekt": bool(r.get("katalog"))}
                             for r in lista_rozmow() if not szukane or szukane in r["szukaj"]]}
 
     def _rozmowa(self, id_rozmowy):
@@ -7733,7 +9170,7 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         odp = self.serwer.odpowiedz(id_rozmowy)
         dane = odp.dane if odp is not None else wczytaj_rozmowe(id_rozmowy)
         return {"id": id_rozmowy, "tytul": dane.get("tytul", ""), "model": dane.get("model", ""),
-                "host": dane.get("host", ""), "katalog": dane.get("katalog"),
+                "host": dane.get("host", ""), "katalog": dane.get("katalog"), "dostep": dostep_rozmowy(dane),
                 "wiadomosci": [_wiadomosc_dla_strony(w) for w in dane.get("wiadomosci", [])],
                 "trwa": odp is not None, "w_programie": kto_prowadzi_rozmowe(id_rozmowy) == "okno"}
 
@@ -7754,6 +9191,8 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         model, host = self._znajdz_model(dane.get("model"), any(z["typ"] == "obraz" for z, _k in czekajace))
         katalog = self._sprawdz_katalog(dane.get("katalog"), model)
         mcp = self._sprawdz_mcp(dane.get("mcp"), model)
+        konsola = self._sprawdz_konsole(dane.get("konsola"), katalog)
+        internet = bool(dane.get("internet", dane.get("szukaj")))  # WHY: "szukaj" - strona sprzed 1.5.0 w pamięci
         if any(z["typ"] == "obraz" for z, _k in czekajace) and "vision" not in model.get("mozliwosci", []):
             raise ValueError(_("{model} nie widzi zdjęć. Wybierz model z tagiem \"zdjęcia\" "
                                "(np. gemma3, qwen2.5vl, llava).").format(model=_skroc_nazwe_modelu_hf(model["nazwa"])))
@@ -7770,11 +9209,12 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         if None in zalaczniki:  # WHY: ta sama wysyłka z dwóch kart naraz
             raise ValueError(_("Dołączony plik wygasł - dołącz go ponownie."))
         rozmowa.update({"model": model["nazwa"], "host": host["adres"]})
-        self._ustaw_katalog(rozmowa, katalog)
+        self._ustaw_katalog(rozmowa, katalog, {"internet": internet, "konsola": konsola, "mcp": mcp,
+                                               "pamiec": bool(dane.get("pamiec", True))})
         usun_pusta_przerwana(rozmowa["wiadomosci"])
         rozmowa["wiadomosci"].append({"rola": "user", "tresc": tekst, "zalaczniki": zalaczniki})
         if not self.serwer.rozpocznij(id_rozmowy, rozmowa, model, host, bool(dane.get("myslenie", True)),
-                                      bool(dane.get("szukaj")), katalog, mcp):
+                                      internet, katalog, mcp, konsola):
             return self._blad(409, self._zajeta(id_rozmowy))
         return self._json({"id": id_rozmowy})
 
@@ -7790,11 +9230,29 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         return True
 
     @staticmethod
-    def _ustaw_katalog(rozmowa, katalog):
+    def _ustaw_katalog(rozmowa, katalog, dostep=None):
+        # WHAT: katalog i przełączniki dostępu w danych rozmowy (zapisują się z nią - jak w oknie).
         if katalog:
             rozmowa["katalog"] = katalog
         else:
             rozmowa.pop("katalog", None)
+        if dostep is not None:
+            if dostep_do_zapisu(dostep):
+                rozmowa["dostep"] = dostep
+            else:
+                rozmowa.pop("dostep", None)
+
+    @staticmethod
+    def _sprawdz_konsole(wlaczona, katalog):
+        # WHAT: polecenia z przeglądarki - tylko z katalogiem roboczym i działającą piaskownicą.
+        if not wlaczona:
+            return False
+        if not katalog:
+            raise ValueError(_("Konsola działa tylko w katalogu roboczym - najpierw go wybierz."))
+        powod = konsola_niedostepna()
+        if powod:
+            raise ValueError(powod)
+        return True
 
     def _sprawdz_katalog(self, katalog, model):
         # WHAT: katalog roboczy z przeglądarki - tylko taki, który wybrano kiedyś w programie.
@@ -7804,7 +9262,7 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
             raise ValueError(_("Ten katalog nie był wybrany w programie - wybierz go najpierw tam."))
         if "tools" not in model.get("mozliwosci", []):
             raise ValueError(_("{model} nie umie korzystać z narzędzi - do pracy na plikach wybierz model "
-                               "z tagiem \"narzędzia\" (np. qwen3, gemma4) albo odepnij katalog.").format(
+                               "z tagiem \"narzędzia\" (np. qwen3, gemma4) albo wyłącz katalog roboczy.").format(
                                    model=_skroc_nazwe_modelu_hf(model["nazwa"])))
         return katalog
 
@@ -7827,11 +9285,14 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
                                        model=_skroc_nazwe_modelu_hf(model["nazwa"])))
             katalog = self._sprawdz_katalog(dane.get("katalog"), model)
             mcp = self._sprawdz_mcp(dane.get("mcp"), model)
+            konsola = self._sprawdz_konsole(dane.get("konsola"), katalog)
+            internet = bool(dane.get("internet", dane.get("szukaj")))
             czat.pop()
             rozmowa.update({"model": model["nazwa"], "host": host["adres"]})
-            self._ustaw_katalog(rozmowa, katalog)
+            self._ustaw_katalog(rozmowa, katalog, {"internet": internet, "konsola": konsola, "mcp": mcp,
+                                                   "pamiec": bool(dane.get("pamiec", True))})
             if not self.serwer.rozpocznij(id_rozmowy, rozmowa, model, host, bool(dane.get("myslenie", True)),
-                                          bool(dane.get("szukaj")), katalog, mcp):
+                                          internet, katalog, mcp, konsola):
                 return self._blad(409, self._zajeta(id_rozmowy))
             return self._json({"id": id_rozmowy})
         if dane.get("akcja") == "popraw":
@@ -7845,6 +9306,54 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
                 self.serwer.rozmowa_zmieniona.emit(id_rozmowy)
             return self._json({"id": id_rozmowy if czat else None, "tekst": pytanie.get("tresc", "")})
         raise ValueError(_("nieprawidłowe zapytanie"))
+
+    def _wynik_polecenia(self, id_rozmowy, parametry):
+        # WHAT: pełne wyjście polecenia z konsoli (krok "k" w wiadomości "w") - "pokaż wynik" na stronie.
+        id_rozmowy = self._sprawdz_id(id_rozmowy)
+        odp = self.serwer.odpowiedz(id_rozmowy)
+        dane = odp.dane if odp is not None else wczytaj_rozmowe(id_rozmowy)
+        try:
+            krok = list(dane["wiadomosci"][int((parametry.get("w") or ["-1"])[0])]["narzedzia"])[
+                int((parametry.get("k") or ["-1"])[0])]
+        except (IndexError, KeyError, ValueError, TypeError):
+            raise ValueError(_("nieprawidłowe zapytanie")) from None
+        if krok.get("nazwa") != "run_command":
+            raise ValueError(_("nieprawidłowe zapytanie"))
+        return {"polecenie": krok.get("sciezka", ""), "wyjscie": krok.get("wyjscie", "")}
+
+    def _zmien_dostep(self, dane):
+        # WHAT: przełączniki dostępu otwartej rozmowy z przeglądarki -> plik rozmowy (jak w oknie).
+        id_rozmowy = self._sprawdz_id(dane.get("id"))
+        if self.serwer.odpowiedz(id_rozmowy) or kto_prowadzi_rozmowe(id_rozmowy):
+            return self._blad(409, self._zajeta(id_rozmowy))
+        katalog = dane.get("katalog") or None
+        if katalog and katalog not in katalogi_robocze_znane():
+            raise ValueError(_("Ten katalog nie był wybrany w programie - wybierz go najpierw tam."))
+        dostep = {"internet": bool(dane.get("internet")), "konsola": bool(dane.get("konsola") and katalog),
+                  "mcp": bool(dane.get("mcp")), "pamiec": bool(dane.get("pamiec", True))}
+        zmien_dostep_rozmowy(id_rozmowy, katalog, dostep)
+        self.serwer.rozmowa_zmieniona.emit(id_rozmowy)
+        return self._json({"ok": True})
+
+    def _podsumuj(self, dane):
+        # WHAT: "Podsumuj" z przeglądarki - nowa treść AGENTS.md (do zatwierdzenia na stronie, zapis przez
+        #       /api/zapisz_plik). Czeka na model w wątku tego zapytania (ThreadingHTTPServer).
+        id_rozmowy = self._sprawdz_id(dane.get("id"))
+        if self.serwer.odpowiedz(id_rozmowy) or kto_prowadzi_rozmowe(id_rozmowy):
+            return self._blad(409, self._zajeta(id_rozmowy))
+        rozmowa = wczytaj_rozmowe(id_rozmowy)
+        katalog = rozmowa.get("katalog")
+        if not katalog or katalog not in katalogi_robocze_znane():
+            raise ValueError(_("Ta rozmowa nie ma katalogu roboczego."))
+        if not rozmowa.get("wiadomosci"):
+            raise ValueError(_("Rozmowa jest pusta - nie ma czego podsumować."))
+        model, host = self._znajdz_model(dane.get("model"), False)
+        stara, nowa = podsumuj_do_pamieci(host["adres"], model["nazwa"], rozmowa["wiadomosci"], katalog,
+                                          parametr_myslenia(model, False))
+        plik = Path(katalog) / PLIK_PAMIECI
+        mtime = plik.stat().st_mtime if plik.is_file() else None
+        return self._json({"sciezka": PLIK_PAMIECI, "stara": stara, "nowa": nowa, "mtime": mtime,
+                           "roznica": roznica_zmiany({"sciezka": PLIK_PAMIECI, "stara": stara, "nowa": nowa})})
 
     def _katalogi(self):
         wynik = []
@@ -7873,10 +9382,56 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
             raise ValueError(_("Ta rozmowa nie ma katalogu roboczego."))
         return katalog
 
-    def _plik(self, id_rozmowy, wzgledna, meta=False):
+    def _katalog_operacji(self, dane):
+        # WHAT: katalog roboczy dla zmiany nazwy / usunięcia z drzewa plików strony - rozmowy albo znany katalog.
+        if dane.get("id"):
+            return self._katalog_rozmowy(dane["id"])
+        if dane.get("katalog") in katalogi_robocze_znane():
+            return dane["katalog"]
+        raise ValueError(_("Ta rozmowa nie ma katalogu roboczego."))
+
+    def _zapisz_plik(self, dane):
+        # WHAT: zapis pliku z edytora w panelu podglądu strony (jak przycisk "Zapisz" w oknie).
+        # WHY:  mtime wersji, którą edytowano - gdy plik zmienił się w międzyczasie (zapisał go model),
+        #       409 i strona pyta, czy nadpisać; końce linii \r\n zostają, jak były w pliku.
+        id_rozmowy = dane.get("id") or ""
+        if id_rozmowy:
+            katalog = self._katalog_rozmowy(id_rozmowy)
+        elif dane.get("katalog") in katalogi_robocze_znane():
+            katalog = dane["katalog"]
+        else:
+            raise ValueError(_("Ta rozmowa nie ma katalogu roboczego."))
+        _korzen, plik = _sciezka_w_katalogu(katalog, str(dane.get("sciezka") or ""))
+        tekst = str(dane.get("tekst", ""))
+        if len(tekst.encode("utf-8")) > _MAKS_EDYCJI_PLIKU:
+            raise ValueError(_("Plik jest za duży do zapisu z edytora (ponad 2 MB)."))
+        if plik.is_file():
+            if not dane.get("nadpisz") and abs(plik.stat().st_mtime - float(dane.get("mtime") or 0)) > 1e-6:
+                return self._blad(409, _("Plik zmienił się na dysku (np. zapisał go model) od czasu otwarcia."))
+            with open(plik, "rb") as f:
+                if b"\r\n" in f.read(65536):
+                    tekst = tekst.replace("\r\n", "\n").replace("\n", "\r\n")
+        zapisz_zmiane_pliku({"plik": str(plik), "nowa": tekst})
+        return self._json({"mtime": plik.stat().st_mtime})
+
+    def _pliki(self, katalog):
+        # WHAT: drzewo plików katalogu roboczego dla panelu bocznego strony (jak w oknie) - tylko znane katalogi.
+        if katalog not in katalogi_robocze_znane():
+            raise ValueError(_("Ten katalog nie był wybrany w programie - wybierz go najpierw tam."))
+        wpisy = lista_plikow_drzewa(katalog)
+        return {"pliki": [{"s": sciezka, "k": jest_katalog} for sciezka, jest_katalog in wpisy],
+                "obciete": len(wpisy) >= _MAKS_POZYCJI_DRZEWA}
+
+    def _plik(self, id_rozmowy, wzgledna, meta=False, katalog_strony=""):
         # WHAT: podgląd pliku z katalogu roboczego rozmowy: treść (widok Kod), zmiany względem wersji
         #       sprzed pierwszej zmiany modelu (widok Zmiany) i adres strony (widok Strona).
-        katalog = self._katalog_rozmowy(id_rozmowy)
+        # WHY:  bez id (nowa rozmowa z wybranym katalogiem, drzewo plików) - katalog wprost, o ile znany
+        if id_rozmowy:
+            katalog = self._katalog_rozmowy(id_rozmowy)
+        elif katalog_strony in katalogi_robocze_znane():
+            katalog = katalog_strony
+        else:
+            raise ValueError(_("Ta rozmowa nie ma katalogu roboczego."))
         korzen, plik = _sciezka_w_katalogu(katalog, wzgledna)
         if not plik.is_file():
             raise ValueError(_("Pliku już nie ma."))
@@ -7892,11 +9447,20 @@ class _ObslugaWWW(BaseHTTPRequestHandler):
         if not binarny:
             tekst = dane[:_WWW_MAKS_PODGLADU].decode("utf-8", errors="replace")
             wynik["tekst"] = tekst
+            try:
+                dane.decode("utf-8")
+                # WHY: edycja tylko całego pliku w UTF-8 do 2 MB - inaczej zapis zepsułby resztę albo kodowanie
+                wynik["edycja"] = len(dane) <= _MAKS_EDYCJI_PLIKU
+            except UnicodeDecodeError:
+                wynik["edycja"] = False
             if str(plik) in _PRZED_ZMIANAMI:
                 wynik["roznica"] = roznica_zmiany({"sciezka": sciezka, "stara": _PRZED_ZMIANAMI[str(plik)],
                                                    "nowa": tekst}) or _("(bez zmian względem wersji sprzed zmian modelu)")
-        if plik.suffix.lower() in (".html", ".htm", ".svg"):
-            wynik["strona"] = f"/podglad/{self.serwer.token_podgladu(katalog)}/{quote(sciezka)}"
+        adres = f"/podglad/{self.serwer.token_podgladu(katalog)}/{quote(sciezka)}"
+        wynik["strona"] = adres if plik.suffix.lower() in _ROZSZERZENIA_STRON else None
+        # WHY: zdjęcie w widoku "Obraz" - <img> z tego samego adresu co strony z katalogu
+        wynik["obraz"] = adres if plik.suffix.lower() in _ROZSZERZENIA_OBRAZOW else None
+        wynik["markdown"] = plik.suffix.lower() in _ROZSZERZENIA_MARKDOWN and not binarny
         return wynik
 
     def _strona_podgladu(self, reszta):
@@ -8099,7 +9663,7 @@ class MainWindow(QMainWindow):
         self._czat_worker = None        # WHY: odpowiedź, która właśnie się pisze (CzatWorker)
         self._zalaczniki = []           # WHY: pliki czekające na wysłanie z następną wiadomością
         self._linki_nieudane = set()    # WHY: linki z pytania, których strony nie dało się pobrać
-        self._szukaj_w_internecie = False  # WHY: przycisk z globusem w czacie - przeżywa przebudowę okna
+        self._szukaj_w_internecie = False  # WHY: przełącznik "Internet" w czacie (wyszukiwanie + sieć konsoli)
         self._katalog_roboczy = None    # WHY: katalog, w którym model czatu może czytać i zapisywać pliki
         self._katalogi_sesji = _KATALOGI_SESJI  # WHY: zapis bez pytania do zamknięcia programu - wspólne z przeglądarką
         self._przed_zmianami = _PRZED_ZMIANAMI  # WHY: treść sprzed pierwszej zmiany modelu (widok "Zmiany") - wspólne
@@ -8133,7 +9697,11 @@ class MainWindow(QMainWindow):
         self.okno_zasobnika = None
         self._konczenie = False         # WHY: "Zakończ" z menu ikony - wtedy krzyżyk ma naprawdę zamknąć program
         self._czat_zajeta = None        # WHY: rozmowa zajęta przez odpowiedź pisaną w oknie (zajmij_rozmowe)
-        self._mcp_w_czacie = False      # WHY: przełącznik "Narzędzia MCP" w czacie - przeżywa przebudowę okna
+        self._mcp_w_czacie = False      # WHY: przełącznik "Serwery MCP" w czacie - przeżywa przebudowę okna
+        self._konsola_w_czacie = False  # WHY: przełącznik "Konsola" (polecenia w katalogu roboczym, od 1.5.0)
+        self._pamiec_w_czacie = True    # WHY: "Pamięć projektu" (AGENTS.md) - domyślnie WŁ. przy katalogu (decyzja użytkownika)
+        self._rozwiniete_katalogi = set()  # WHY: rozwinięte foldery drzewa plików - przeżywają odświeżanie i przebudowę
+        self._sygnatura_drzewa = None   # WHY: drzewo przebudowujemy tylko, gdy coś się zmieniło
         # WHAT: czat w przeglądarce (1.2) - serwer w tym procesie, włączany w Ustawieniach.
         # WHY:  przed _buduj_ui - karta w Ustawieniach pokazuje jego stan
         self.serwer_www = SerwerCzatu(self)
@@ -8292,44 +9860,102 @@ class MainWindow(QMainWindow):
         self._dopasuj_wysokosc_listy(self.lista_programu)
         for lista in self._listy_paska:
             lista.currentItemChanged.connect(lambda e, _p: e and self._przejdz(e.data(Qt.ItemDataRole.UserRole)))
-        v.addWidget(self.lista_sekcji, 1)
+        self._dopasuj_wysokosc_listy(self.lista_sekcji)
+        v.addWidget(self.lista_sekcji)
+        # WHAT: zapisane rozmowy pod "Czat" (widoczne tylko na ekranie Czat) - wyszukiwarka i lista.
+        # WHY:  przebudowa 1.5.0 zatwierdzona przez użytkownika (makieta): w kolumnie czatu zwolniło się
+        #       miejsce na drzewo plików projektu, a rozmowy i pliki widać jednocześnie.
+        self.panel_rozmow_paska = QWidget()
+        self.panel_rozmow_paska.setObjectName("sidebarChats")
+        pr = QVBoxLayout(self.panel_rozmow_paska)
+        pr.setContentsMargins(32, 2, 12, 4)
+        pr.setSpacing(6)
+        self.pole_szukaj_rozmow = QLineEdit()
+        self.pole_szukaj_rozmow.setObjectName("sidebarSearch")
+        self.pole_szukaj_rozmow.setPlaceholderText(_("Szukaj w rozmowach..."))
+        self.pole_szukaj_rozmow.setClearButtonEnabled(True)
+        self.pole_szukaj_rozmow.textChanged.connect(self._filtruj_rozmowy)
+        pr.addWidget(self.pole_szukaj_rozmow)
+        self.lista_rozmow = QListWidget()
+        self.lista_rozmow.setObjectName("chatList")
+        self.lista_rozmow.setWordWrap(False)
+        self.lista_rozmow.setIconSize(QSize(14, 14))
+        self.lista_rozmow.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.lista_rozmow.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # WHY: fokus po kliknięciu - F2/Delete działają; lista nie reaguje na zmianę bieżącej pozycji
+        #      (tylko itemClicked), więc nie ma tu kłopotu menu paska ze skakaniem na Panel główny
+        self.lista_rozmow.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.lista_rozmow.itemClicked.connect(lambda e: self._otworz_rozmowe(e.data(Qt.ItemDataRole.UserRole)))
+        self.lista_rozmow.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.lista_rozmow.customContextMenuRequested.connect(self._menu_rozmowy)
+        # WHY: bez przycisków pod listą (prośba użytkownika) - zmiana nazwy, eksport i usuwanie
+        #      są w menu pod prawym przyciskiem; do tego dwuklik/F2 = nazwa, Delete = usuń
+        self.lista_rozmow.itemDoubleClicked.connect(lambda _e: self._zmien_nazwe_rozmowy())
+        for klawisz, slot in ((Qt.Key.Key_F2, self._zmien_nazwe_rozmowy), (Qt.Key.Key_Delete, self._usun_rozmowe)):
+            skrot = QShortcut(QKeySequence(klawisz), self.lista_rozmow)
+            skrot.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            skrot.activated.connect(slot)
+        sciezka_rozmow = str(katalog_rozmow()).replace(str(Path.home()), "~", 1)
+        self.lista_rozmow.setToolTip(_("Prawy klik na rozmowie: zmień nazwę, eksportuj, usuń. Zapisywane automatycznie, "
+                                       "tylko na tym komputerze: {sciezka}").format(sciezka=sciezka_rozmow))
+        pr.addWidget(self.lista_rozmow, 1)
+        v.addWidget(self.panel_rozmow_paska, 1)
+        # WHY: na innych ekranach w tym miejscu jest pusta przestrzeń - dolne pozycje zostają na dole
+        self.wypelniacz_paska = QWidget()
+        v.addWidget(self.wypelniacz_paska, 1)
         v.addWidget(self.lista_dolna)
-        separator = QFrame()
-        separator.setObjectName("sidebarSeparator")
-        separator.setFixedHeight(1)
         # WHY: w osobnym widżecie, żeby dało się schować separator razem z marginesami
         #      (gdy nie ma routera - patrz _pokaz_sekcje_uslug)
-        self.ramka_separatora = QWidget()
-        self.ramka_separatora.setObjectName("sidebarSeparatorRow")
-        ramka_separatora = QHBoxLayout(self.ramka_separatora)
-        ramka_separatora.setContentsMargins(20, 6, 20, 6)
-        ramka_separatora.addWidget(separator)
+        self.ramka_separatora = self._separator_paska()
         v.addWidget(self.ramka_separatora)
         v.addWidget(self.lista_programu)
+        # WHAT: druga kreska - oddziela menu od linków (wsparcie, kod źródłowy); prośba użytkownika 2026-12-08
+        v.addWidget(self._separator_paska())
 
         # WHAT: link wsparcia (buycoffee.to) nad adresem repozytorium.
         # WHY:  prośba użytkownika (2026-12-07) - ten sam link i tekst co w README i na stronie
         #       (zestaw "Wsparcie buycoffee.to"); mały, żeby nie przeszkadzał w pracy.
         kawa = QPushButton(_("Postaw mi kawę"))
         kawa.setObjectName("sidebarCoffee")
-        kawa.setIcon(ikona("kawa", PALETA.kawa, rozmiar=16, grubosc=1.8))
+        kawa.setIcon(ikona("kawa", PALETA.kawa, rozmiar=18, grubosc=1.8))
+        kawa.setIconSize(QSize(18, 18))  # WHY: jak ikony pozycji paska - w jednej kolumnie z nimi
         kawa.setToolTip(_("Ten program jest darmowy i otwarty, i taki zostanie. Jeśli Ci się przydaje, "
                           "możesz postawić mi kawę.") + "\nbuycoffee.to/cyryllo")
         kawa.setCursor(Qt.CursorShape.PointingHandCursor)
         kawa.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://buycoffee.to/cyryllo")))
         v.addWidget(kawa)
-        link = QPushButton("github.com/cyryllo/LamaDeck")
+        # WHAT: link do kodu źródłowego - ikona GitHuba + napis, jak "Postaw mi kawę" wyżej (prośba użytkownika)
+        link = QPushButton(_("Kod źródłowy"))
         link.setObjectName("sidebarLink")
+        link.setIcon(ikona("github", PALETA.wyciszony, PALETA.akcent, rozmiar=18, grubosc=1.8))
+        link.setIconSize(QSize(18, 18))
+        link.setToolTip("github.com/cyryllo/LamaDeck")
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/cyryllo/LamaDeck")))
         v.addWidget(link)
         return panel
+
+    @staticmethod
+    def _separator_paska():
+        # WHAT: pozioma kreska w pasku bocznym - te same marginesy dla każdego podziału (spójny pasek).
+        separator = QFrame()
+        separator.setObjectName("sidebarSeparator")
+        separator.setFixedHeight(1)
+        ramka = QWidget()
+        ramka.setObjectName("sidebarSeparatorRow")
+        uklad = QHBoxLayout(ramka)
+        uklad.setContentsMargins(20, 6, 20, 6)
+        uklad.addWidget(separator)
+        return ramka
 
     def _przejdz(self, klucz):
         # WHAT: pokazuje ekran i odświeża jego dane od razu (bez czekania 10 s).
         if klucz not in self._indeksy_stron:
             return
         self._strona = klucz
+        if hasattr(self, "panel_rozmow_paska"):
+            self.panel_rozmow_paska.setVisible(klucz == "czat")
+            self.wypelniacz_paska.setVisible(klucz != "czat")
         self.strony.setCurrentIndex(self._indeksy_stron[klucz])
         for lista in self._listy_paska:
             lista.blockSignals(True)
@@ -8476,7 +10102,11 @@ class MainWindow(QMainWindow):
         #      bez przewijania; pusta lista znika całkiem.
         wiersze = [i for i in range(lista.count()) if not lista.isRowHidden(i)]
         lista.setVisible(bool(wiersze))
-        lista.setFixedHeight(sum(lista.sizeHintForRow(i) for i in wiersze) + 2 * lista.frameWidth() + 4)
+        # WHY: bez frameWidth - ten liczy też boczny margines listy z theme.qss (padding 12 px), którego
+        #      u góry i u dołu nie ma; pod "Router LiteLLM" zostawało ok. 28 px pustego miejsca i pozycja
+        #      "wisiała" nad separatorem (zgłoszenie użytkownika 2026-12-08)
+        marginesy = lista.contentsMargins()
+        lista.setFixedHeight(sum(lista.sizeHintForRow(i) for i in wiersze) + marginesy.top() + marginesy.bottom() + 2)
 
     def _pokaz_sekcje_uslug(self, stan):
         # WHAT: "Router LiteLLM" w pasku bocznym tylko, gdy jest zainstalowany.
@@ -9918,13 +11548,21 @@ class MainWindow(QMainWindow):
         przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
         przewijanie.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         kontener = QWidget()
-        self._siatka_modeli = QGridLayout(kontener)
+        uk_kontenera = QVBoxLayout(kontener)
+        uk_kontenera.setContentsMargins(0, 0, 0, 0)
+        self._siatka_modeli = QGridLayout()
         self._siatka_modeli.setContentsMargins(0, 0, 0, 0)
         self._siatka_modeli.setSpacing(14)
-        for kolumna in range(3):
-            self._siatka_modeli.setColumnStretch(kolumna, 1)
+        uk_kontenera.addLayout(self._siatka_modeli)
+        # WHY: wolne miejsce pod kartami bierze ten odstęp, a nie wiersze siatki (stała wysokość kart)
+        uk_kontenera.addStretch(1)
         przewijanie.setWidget(kontener)
+        # WHAT: liczba kolumn zależy od szerokości - przy zmianie okna karty układają się od nowa.
+        przewijanie.viewport().installEventFilter(self)
+        self._przewijanie_modeli = przewijanie
         v.addWidget(przewijanie, 1)
+        self._karty_modeli = []
+        self._kolumny_modeli = 0
         self._podpis_modeli = None
         self._wypelnij_combo_hostow()
         return strona
@@ -9979,13 +11617,40 @@ class MainWindow(QMainWindow):
             element = self._siatka_modeli.takeAt(0)
             if element.widget():
                 element.widget().deleteLater()
-        for i, model in enumerate(widoczne):
-            self._siatka_modeli.addWidget(KartaModelu(model, self), i // 3, i % 3)
+        self._karty_modeli = [KartaModelu(model, self) for model in widoczne]
         if not widoczne:
             pusto = _etykieta(_("Brak modeli w tej kategorii.") if self._modele
                               else _("Brak modeli - pobierz pierwszy model polem wyżej."), "muted")
-            self._siatka_modeli.addWidget(pusto, 0, 0, 1, 3)
-        self._siatka_modeli.setRowStretch(self._siatka_modeli.rowCount(), 1)
+            self._karty_modeli = [pusto]
+        self._kolumny_modeli = 0
+        self._uloz_karty_modeli()
+
+    # WHAT: minimalna szerokość karty modelu; z niej liczba kolumn (1-4, prośba użytkownika).
+    _MIN_SZEROKOSC_KARTY_MODELU = 330
+    _MAKS_KOLUMN_MODELI = 4
+
+    def _uloz_karty_modeli(self):
+        # WHAT: rozkłada istniejące karty w tylu kolumnach, ile mieści szerokość widoku.
+        if not hasattr(self, "_przewijanie_modeli"):
+            return
+        odstep = self._siatka_modeli.horizontalSpacing()
+        szerokosc = self._przewijanie_modeli.viewport().width()
+        kolumny = max(1, min(self._MAKS_KOLUMN_MODELI,
+                             (szerokosc + odstep) // (self._MIN_SZEROKOSC_KARTY_MODELU + odstep)))
+        if kolumny == self._kolumny_modeli:
+            return
+        self._kolumny_modeli = kolumny
+        while self._siatka_modeli.count():
+            self._siatka_modeli.takeAt(0)    # WHY: tylko z układu - karty zostają, wracają niżej
+        for k in range(self._MAKS_KOLUMN_MODELI):
+            # WHY: równe kolumny także wtedy, gdy kart jest mniej niż kolumn (nie rozciąga jednej)
+            self._siatka_modeli.setColumnStretch(k, 1 if k < kolumny else 0)
+        karty = self._karty_modeli
+        if len(karty) == 1 and not isinstance(karty[0], KartaModelu):
+            self._siatka_modeli.addWidget(karty[0], 0, 0, 1, kolumny)
+            return
+        for i, karta in enumerate(karty):
+            self._siatka_modeli.addWidget(karta, i // kolumny, i % kolumny)
 
     def _wybierz_host_z_menu(self, przycisk, hosty, akcja, wszystkie=None):
         # WHAT: jeden host -> od razu akcja; kilka -> menu z nazwami hostów pod przyciskiem.
@@ -10409,6 +12074,11 @@ class MainWindow(QMainWindow):
         self.btn_czat_www = self._przycisk(_("Otwórz w przeglądarce"), "otworz", slot=self.otworz_czat_www)
         self.btn_czat_www.setVisible(self.serwer_www.dziala)
         naglowek.addWidget(self.btn_czat_www, 0, Qt.AlignmentFlag.AlignTop)
+        # WHAT: "Nowy projekt..." - nowa rozmowa od razu z katalogiem i dostępem (okno), obok zwykłej
+        #       "Nowa rozmowa" jednym kliknięciem (decyzja użytkownika 2026-12-08).
+        projekt = self._przycisk(_("Nowy projekt..."), "folder", slot=self.nowy_projekt)
+        projekt.setToolTip(_("Nowa rozmowa w wybranym katalogu - od razu z dostępem do internetu, konsoli albo MCP"))
+        naglowek.addWidget(projekt, 0, Qt.AlignmentFlag.AlignTop)
         naglowek.addWidget(self._przycisk(_("Nowa rozmowa"), "plus", slot=self.nowa_rozmowa),
                            0, Qt.AlignmentFlag.AlignTop)
         v.addLayout(naglowek)
@@ -10422,39 +12092,11 @@ class MainWindow(QMainWindow):
         self.kolumna_czatu.setFixedWidth(340)  # WHY: tytuły rozmów w 1-2 liniach
         lewa = QVBoxLayout(self.kolumna_czatu)
         lewa.setContentsMargins(0, 0, 0, 0)
-        lewa.setSpacing(18)
+        lewa.setSpacing(12)  # WHY: zwarta lewa kolumna (prośba użytkownika 2026-12-08)
         rzad.addWidget(self.kolumna_czatu)
-        # --- zapisane rozmowy ---
-        karta, uk = self._karta()
-        uk.addWidget(_etykieta(_("Rozmowy"), "h2"))
-        self.pole_szukaj_rozmow = QLineEdit()
-        self.pole_szukaj_rozmow.setPlaceholderText(_("Szukaj w rozmowach..."))
-        self.pole_szukaj_rozmow.setClearButtonEnabled(True)
-        self.pole_szukaj_rozmow.textChanged.connect(self._filtruj_rozmowy)
-        uk.addWidget(self.pole_szukaj_rozmow)
-        self.lista_rozmow = QListWidget()
-        self.lista_rozmow.setObjectName("chatList")
-        self.lista_rozmow.setWordWrap(True)
-        self.lista_rozmow.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.lista_rozmow.itemClicked.connect(lambda e: self._otworz_rozmowe(e.data(Qt.ItemDataRole.UserRole)))
-        self.lista_rozmow.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.lista_rozmow.customContextMenuRequested.connect(self._menu_rozmowy)
-        uk.addWidget(self.lista_rozmow, 1)
-        # WHY: bez przycisków pod listą (prośba użytkownika) - zmiana nazwy, eksport i usuwanie
-        #      są w menu pod prawym przyciskiem; do tego dwuklik/F2 = nazwa, Delete = usuń
-        self.lista_rozmow.itemDoubleClicked.connect(lambda _e: self._zmien_nazwe_rozmowy())
-        for klawisz, slot in ((Qt.Key.Key_F2, self._zmien_nazwe_rozmowy), (Qt.Key.Key_Delete, self._usun_rozmowe)):
-            skrot = QShortcut(QKeySequence(klawisz), self.lista_rozmow)
-            skrot.setContext(Qt.ShortcutContext.WidgetShortcut)
-            skrot.activated.connect(slot)
-        sciezka = str(katalog_rozmow()).replace(str(Path.home()), "~", 1)
-        # WHY: EtykietaZawijana - zwykła zawijana etykieta ściskała kartę modelu nad listą (patrz klasa)
-        uwaga = EtykietaZawijana(_("Prawy klik na rozmowie: zmień nazwę, eksportuj, usuń. Zapisywane automatycznie, "
-                                   "tylko na tym komputerze: {sciezka}").format(sciezka=sciezka), "muted")
-        uwaga.setObjectName("smallNote")  # WHY: mała czcionka - to tylko podpowiedź (prośba użytkownika)
-        uk.addWidget(uwaga)
-        lewa.addWidget(karta, 1)
-        self.karta_rozmow = karta
+        # --- pliki katalogu roboczego (pod kartą modelu) ---
+        self.karta_plikow = self._karta_plikow()
+        lewa.addWidget(self.karta_plikow, 1)
 
         # --- rozmowa ---
         karta, uk = self._karta()
@@ -10472,31 +12114,6 @@ class MainWindow(QMainWindow):
         self.rzad_zalacznikow = QHBoxLayout()
         self.rzad_zalacznikow.setSpacing(6)
         uk.addLayout(self.rzad_zalacznikow)
-        # WHAT: wybrany katalog roboczy - ścieżka, czy zapis idzie bez pytania, "Pytaj znowu", odpięcie.
-        self.ramka_katalogu = QFrame()
-        self.ramka_katalogu.setObjectName("chatChip")
-        h = QHBoxLayout(self.ramka_katalogu)
-        h.setContentsMargins(10, 4, 4, 4)
-        h.setSpacing(8)
-        ikona_katalogu = QLabel()
-        ikona_katalogu.setPixmap(ikona("folder", PALETA.wyciszony, rozmiar=16, grubosc=1.8).pixmap(16, 16))
-        h.addWidget(ikona_katalogu)
-        self.lbl_katalog = QLabel()
-        h.addWidget(self.lbl_katalog, 1)
-        # WHAT: "Zapis: ..." - menu z uprawnieniem dla TEGO katalogu (wygrywa z domyślnym z Ustawień)
-        self.btn_katalog_zapis = QPushButton()
-        self.btn_katalog_zapis.setObjectName("link")
-        self.btn_katalog_zapis.setToolTip(_("Jak model ma zapisywać pliki w tym katalogu"))
-        self.btn_katalog_zapis.clicked.connect(self._menu_zapisu_katalogu)
-        h.addWidget(self.btn_katalog_zapis)
-        odepnij = QPushButton()
-        odepnij.setObjectName("iconButton")
-        odepnij.setIcon(ikona("zamknij", PALETA.wyciszony, rozmiar=14, grubosc=2))
-        odepnij.setFixedSize(24, 24)
-        odepnij.setToolTip(_("Zakończ pracę na plikach w tym katalogu"))
-        odepnij.clicked.connect(lambda: self._ustaw_katalog_roboczy(None))
-        h.addWidget(odepnij)
-        uk.addWidget(self.ramka_katalogu)
         wpis = QHBoxLayout()
         wpis.setSpacing(10)
         self.btn_czat_zalacz = QPushButton()
@@ -10509,45 +12126,6 @@ class MainWindow(QMainWindow):
                                           "do okna albo wkleić zrzut ekranu (Ctrl+V)."))
         self.btn_czat_zalacz.clicked.connect(self._wybierz_zalaczniki)
         wpis.addWidget(self.btn_czat_zalacz)
-        # WHAT: przełącznik "szukaj w internecie" - widoczny tylko, gdy w Ustawieniach wybrano źródło.
-        # WHY:  włączony zostaje do wyłączenia (kolejne pytania też szukają), ale po ponownym
-        #       uruchomieniu programu jest wyłączony - zapytania wychodzą do internetu tylko świadomie
-        self.btn_czat_internet = QPushButton()
-        self.btn_czat_internet.setObjectName("attachButton")
-        self.btn_czat_internet.setCheckable(True)
-        self.btn_czat_internet.setChecked(self._szukaj_w_internecie)
-        self.btn_czat_internet.setIcon(ikona("internet", PALETA.tekst, rozmiar=20, grubosc=1.8))
-        self.btn_czat_internet.setIconSize(QSize(20, 20))
-        self.btn_czat_internet.setFixedSize(48, 76)
-        self.btn_czat_internet.toggled.connect(self._przelacz_szukanie_w_internecie)
-        wpis.addWidget(self.btn_czat_internet)
-        self._odswiez_przycisk_internetu()
-        # WHAT: katalog roboczy - model czyta i (za zgodą) zapisuje pliki w wybranym folderze.
-        self.btn_czat_katalog = QPushButton()
-        self.btn_czat_katalog.setObjectName("attachButton")
-        self.btn_czat_katalog.setCheckable(True)
-        self.btn_czat_katalog.setIcon(ikona("folder", PALETA.tekst, rozmiar=20, grubosc=1.8))
-        self.btn_czat_katalog.setIconSize(QSize(20, 20))
-        self.btn_czat_katalog.setFixedSize(48, 76)
-        self.btn_czat_katalog.setToolTip(_(
-            "Katalog roboczy: model może przeglądać i czytać pliki w wybranym folderze, a zapisywać je "
-            "tylko po Twojej zgodzie. Wymaga modelu z tagiem \"narzędzia\"."))
-        self.btn_czat_katalog.clicked.connect(self._wybierz_katalog_roboczy)
-        wpis.addWidget(self.btn_czat_katalog)
-        self._odswiez_katalog_roboczy()
-        # WHAT: przełącznik "Narzędzia MCP" - widoczny, gdy w Ustawieniach jest włączony serwer MCP.
-        # WHY:  jak globus: zostaje włączony do wyłączenia, po ponownym uruchomieniu programu wyłączony
-        #       (opisy narzędzi zajmują sporo kontekstu - świadomie, gdy są potrzebne)
-        self.btn_czat_mcp = QPushButton()
-        self.btn_czat_mcp.setObjectName("attachButton")
-        self.btn_czat_mcp.setCheckable(True)
-        self.btn_czat_mcp.setChecked(self._mcp_w_czacie)
-        self.btn_czat_mcp.setIcon(ikona("wtyczka", PALETA.tekst, rozmiar=20, grubosc=1.8))
-        self.btn_czat_mcp.setIconSize(QSize(20, 20))
-        self.btn_czat_mcp.setFixedSize(48, 76)
-        self.btn_czat_mcp.toggled.connect(self._przelacz_mcp)
-        wpis.addWidget(self.btn_czat_mcp)
-        self._odswiez_przycisk_mcp()
         self.pole_czat = QPlainTextEdit()
         self.pole_czat.setObjectName("chatInput")
         self.pole_czat.setPlaceholderText(_("Napisz wiadomość... (Enter wysyła, Shift+Enter - nowa linia)"))
@@ -10580,7 +12158,8 @@ class MainWindow(QMainWindow):
         # WHY: Minimum, nie Maximum - przy Maximum układ dawał karcie tylko sizeHint (bez zawiniętych
         #      tekstów) i wchodziła na listę rozmów; nadmiar miejsca i tak bierze lista (stretch 1)
         karta.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        uk.setSpacing(8)
+        uk.setContentsMargins(14, 12, 14, 12)
+        uk.setSpacing(4)
         uk.addWidget(_etykieta(_("Model"), "h3"))
         self.combo_czat_model = QComboBox()
         self.combo_czat_model.currentIndexChanged.connect(self._zmiana_modelu_czatu)
@@ -10600,12 +12179,15 @@ class MainWindow(QMainWindow):
         #       myśleć (think w /api/chat) i czy pokazywać rozumowanie w rozmowie.
         # WHY:  bez myślenia proste pytanie to ułamek sekundy zamiast kilkunastu (zmierzone
         #       na gemma4: 4 tokeny / 0,5 s zamiast ok. 260 tokenów / 15 s, ta sama odpowiedź).
-        def przelacznik(tytul, opis, slot, wlaczony):
+        def przelacznik(tytul, opis, slot, wlaczony, dostep=False):
             wiersz = QHBoxLayout()
             lbl = QLabel(tytul)
             lbl.setToolTip(opis)
             wiersz.addWidget(lbl, 1)
-            sw = Przelacznik(tytul)
+            sw = Przelacznik(tytul, maly=True)
+            if dostep:
+                # WHY: inny kolor niż myślenie/rozumowanie - te dają modelowi więcej możliwości (prośba użytkownika)
+                sw.setObjectName("accessSwitch")
             sw.setToolTip(opis)
             sw.clicked.connect(slot)
             sw.ustaw_cicho(wlaczony)
@@ -10622,8 +12204,48 @@ class MainWindow(QMainWindow):
             _("Pokazuj rozumowanie"), _("pokazuj w rozmowie, co model \"myślał\" przed odpowiedzią"),
             self._przelacz_rozumowanie, self.widok_czatu.pokaz_myslenie)
 
+        # WHAT: "Dostęp w tej rozmowie" - co model może poza samą rozmową: internet, pliki w katalogu
+        #       roboczym, polecenia (konsola), narzędzia serwerów MCP. Zapisuje się razem z rozmową.
+        # WHY:  przełączniki zamiast ikon pod polem pytania (prośba użytkownika 2026-12-08: ikon zrobiło
+        #       się za dużo, a z konsolą doszłaby kolejna) - od razu widać, co model może w tej rozmowie.
+        #       Nowa rozmowa zaczyna ze wszystkim wyłączonym (decyzja użytkownika).
+        uk.addSpacing(6)
+        uk.addWidget(_etykieta(_("Dostęp w tej rozmowie"), "h3"))
+        self.sw_dostep_internet, self.lbl_dostep_internet = przelacznik(
+            _("Internet"), "", self._przelacz_szukanie_w_internecie, self._szukaj_w_internecie, dostep=True)
+        self.sw_dostep_katalog, self.lbl_dostep_katalog = przelacznik(
+            _("Katalog roboczy"), _("Model może przeglądać i czytać pliki w wybranym folderze, a zapisywać je tylko "
+                                    "po Twojej zgodzie. Wymaga modelu z tagiem \"narzędzia\"."),
+            self._przelacz_katalog_roboczy, bool(self._katalog_roboczy), dostep=True)
+        self.sw_dostep_konsola, self.lbl_dostep_konsola = przelacznik(
+            _("Konsola"), "", self._przelacz_konsole, self._konsola_w_czacie, dostep=True)
+        self.sw_dostep_mcp, self.lbl_dostep_mcp = przelacznik(
+            _("Serwery MCP"), "", self._przelacz_mcp, self._mcp_w_czacie, dostep=True)
+        # WHAT: pamięć projektu - przełącznik i pod nim jedna linia: AGENTS.md, rozmiar, "Podsumuj".
+        # WHY:  makieta zatwierdzona przez użytkownika (2026-12-08): jak najmniej miejsca, szczegóły w dymkach
+        self.sw_dostep_pamiec, self.lbl_dostep_pamiec = przelacznik(
+            _("Pamięć projektu"), "", self._przelacz_pamiec, self._pamiec_w_czacie, dostep=True)
+        self.ramka_pamieci = QWidget()
+        self.ramka_pamieci.setObjectName("memoryRow")
+        wiersz_pamieci = QHBoxLayout(self.ramka_pamieci)
+        wiersz_pamieci.setContentsMargins(0, 1, 0, 0)
+        wiersz_pamieci.setSpacing(6)
+        self.lbl_pamiec = _etykieta("", "muted")
+        self.lbl_pamiec.setObjectName("memoryInfo")
+        wiersz_pamieci.addWidget(self.lbl_pamiec, 1)
+        self.btn_podsumuj = QPushButton(_("Podsumuj"))
+        self.btn_podsumuj.setObjectName("memoryButton")
+        self.btn_podsumuj.setIcon(ikona("edytuj", PALETA.uwaga, rozmiar=10))
+        self.btn_podsumuj.setIconSize(QSize(10, 10))
+        self.btn_podsumuj.setToolTip(_("Model podsumuje tę rozmowę do {plik} - zobaczysz zmianę przed zapisem").format(
+            plik=PLIK_PAMIECI))
+        self.btn_podsumuj.clicked.connect(self._podsumuj_pamiec)
+        wiersz_pamieci.addWidget(self.btn_podsumuj)
+        uk.addWidget(self.ramka_pamieci)
+        self._odswiez_dostep()
+
         # WHAT: ile okna kontekstu zajmuje rozmowa - liczba w linii nagłówka, pasek i rada.
-        uk.addSpacing(8)
+        uk.addSpacing(6)
         wiersz = QHBoxLayout()
         wiersz.addWidget(_etykieta(_("Kontekst"), "h3"))
         wiersz.addStretch(1)
@@ -10642,33 +12264,34 @@ class MainWindow(QMainWindow):
         self.lbl_kontekst_rada.hide()
         uk.addWidget(self.lbl_kontekst_rada)
 
-        uk.addSpacing(8)
-        uk.addWidget(_etykieta(_("Ostatnia odpowiedź"), "h3"))
-        siatka = QGridLayout()
-        siatka.setHorizontalSpacing(10)
-        siatka.setVerticalSpacing(6)
-        siatka.setColumnStretch(0, 1)
-        self._lbl_stat_czatu = {}
-        for nr, (klucz, nazwa, opis) in enumerate((
-                ("generowanie", _("Generowanie"), _("tokeny odpowiedzi na sekundę")),
-                ("prompt", _("Przetwarzanie pytania"), _("tokeny pytania i historii na sekundę")),
-                ("tokeny", _("Tokeny"), _("pytanie + historia / odpowiedź")),
-                ("calosc", _("Czas całkowity"), ""))):
-            lbl = _etykieta(nazwa, "muted")
-            lbl.setToolTip(opis)
-            # WHY: BEZ zawijania - zawinięte etykiety nie liczą się do minimalnej wysokości karty i wiersze
-            #      nachodziły na siebie (ucięte "Przetwarzanie pytania" przy 1600x900); kolumna ma 340 px,
-            #      najdłuższe tłumaczenie ("Verarbeitung der Frage") mieści się w jednej linii
-            siatka.addWidget(lbl, nr, 0)
-            wartosc = _etykieta("—", "mono")
-            wartosc.setToolTip(opis)
-            siatka.addWidget(wartosc, nr, 1, Qt.AlignmentFlag.AlignRight)
-            self._lbl_stat_czatu[klucz] = wartosc
-        uk.addLayout(siatka)
-        lewa.insertWidget(0, karta)
+        # WHAT: ostatnia odpowiedź w jednej linii (szczegóły w dymku) - miejsce na drzewo plików pod kartą.
+        # WHY:  przebudowa 1.5.0 (makieta zatwierdzona przez użytkownika); pełne liczby są też w nagłówku
+        #       każdej odpowiedzi w rozmowie
+        self.lbl_stat_czatu = _etykieta(_("Ostatnia odpowiedź: —"), "muted")
+        self.lbl_stat_czatu.setObjectName("modelInfo")
+        uk.addWidget(self.lbl_stat_czatu)
+        # WHAT: karta modelu przewija się, gdy brakuje wysokości (okno 1600x900, długie tłumaczenia).
+        # WHY:  od 1.5.0 ma też panel "Dostęp w tej rozmowie" - bez przewijania układ ściskał ją poniżej
+        #       wysokości treści i wiersze nachodziły na siebie. Na wysokim ekranie przewijania nie widać,
+        #       a lista rozmów zawsze dostaje swoje minimum.
+        obszar = ObszarDoTresci()
+        obszar.setWidgetResizable(True)
+        obszar.setFrameShape(QScrollArea.Shape.NoFrame)
+        obszar.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        obszar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        # WHY: karta w zwykłym kontenerze - reguła QSS "QScrollArea > QWidget > QWidget" (przezroczyste tło)
+        #      złapałaby samą kartę i zgubiła jej tło
+        kontener = QWidget()
+        uklad_kontenera = QVBoxLayout(kontener)
+        uklad_kontenera.setContentsMargins(0, 0, 0, 0)
+        uklad_kontenera.addWidget(karta)
+        obszar.setWidget(kontener)
+        lewa.insertWidget(0, obszar)
+        self.karta_plikow.setMinimumHeight(180)
         self.karta_modelu = karta
         v.addLayout(rzad, 1)
         self.widok_czatu.plik.connect(self._otworz_podglad)
+        self.widok_czatu.przerysuj.connect(self._pokaz_czat)
         self._podglad = None
 
         self._wypelnij_liste_rozmow()
@@ -10682,6 +12305,11 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obiekt, zdarzenie):
         # WHAT: pole czatu - Enter wysyła (Shift+Enter = nowa linia), Ctrl+V z obrazem
         #       w schowku dołącza zrzut ekranu; pole i rozmowa przyjmują upuszczone pliki.
+        #       Też: zmiana szerokości ekranu Modele = karty w innej liczbie kolumn.
+        przewijanie = getattr(self, "_przewijanie_modeli", None)
+        if (przewijanie is not None and zdarzenie.type() == QEvent.Type.Resize
+                and obiekt is przewijanie.viewport()):
+            self._uloz_karty_modeli()
         pole = getattr(self, "pole_czat", None)
         if pole is None:
             return super().eventFilter(obiekt, zdarzenie)
@@ -11004,7 +12632,10 @@ class MainWindow(QMainWindow):
                 if tag:
                     tag.setParent(None)
                     tag.deleteLater()
-        szerokosc = 250  # WHY: szerokość treści prawej karty (290 px minus marginesy)
+        # WHY: szerokość treści karty modelu w lewej kolumnie (340 px) minus marginesy karty (2x14)
+        #      i zapas na pasek przewijania (12) - wcześniej na sztywno 250 z czasów prawej karty 290 px,
+        #      więc tagi łamały się mimo miejsca (zgłoszenie użytkownika 2026-12-08)
+        szerokosc = max(200, self.kolumna_czatu.width() - 2 * 14 - 12)
         wiersz, zajete = None, 0
         for napis, opis, stan in tagi:
             # WHY: od razu w karcie - styl tagu ma selektor z rodzicem (QFrame#card ...), a bez
@@ -11080,10 +12711,41 @@ class MainWindow(QMainWindow):
         self._czat = []
         self._czat_id = None  # WHY: nowy plik powstanie przy pierwszej odpowiedzi
         self._czat_tytul = None
+        # WHY: nowa rozmowa zaczyna bez internetu, plików, konsoli i MCP (decyzja użytkownika 2026-12-08)
+        self._szukaj_w_internecie = self._mcp_w_czacie = self._konsola_w_czacie = False
+        self._pamiec_w_czacie = True  # WHY: pamięć działa dopiero z katalogiem - wtedy domyślnie włączona
+        self._ustaw_katalog_roboczy(None, zapisz=False)
         self._pokaz_czat()
         self._pokaz_kontekst()
         self._wypelnij_liste_rozmow()
         self.pole_czat.setFocus()
+
+    def nowy_projekt(self):
+        # WHAT: okno "Nowy projekt" -> nowa rozmowa z katalogiem roboczym, trybem zapisu i dostępem.
+        if self._czat_worker is not None:
+            self._uwaga_czatu(_("Poczekaj na koniec odpowiedzi albo ją zatrzymaj."), "warn")
+            return
+        okno = DialogNowyProjekt(self._katalog_roboczy, self)
+        if okno.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.nowa_rozmowa()
+        self._ustaw_katalog_roboczy(okno.katalog, zapisz=False)
+        # WHY: tryb zapisu tylko przy zmianie - ta sama wartość nie może cofać zgody "w tej sesji"
+        tryb, wlasny = tryb_zapisu_katalogu(okno.katalog)
+        if (okno.tryb_zapisu is None and wlasny) or (okno.tryb_zapisu is not None and (okno.tryb_zapisu, True) != (tryb, wlasny)):
+            ustaw_tryb_zapisu_katalogu(okno.katalog, okno.tryb_zapisu)
+            self._katalogi_sesji.discard(okno.katalog)
+        self._szukaj_w_internecie = okno.internet
+        self._konsola_w_czacie = okno.konsola
+        self._mcp_w_czacie = okno.mcp
+        self._pamiec_w_czacie = okno.pamiec
+        self._czat_tytul = okno.nazwa
+        self._odswiez_dostep()
+        self._zapisz_biezaca_rozmowe(pusta=True)
+        self.wpis_log(_("Nowy projekt: {nazwa} ({katalog}).").format(nazwa=okno.nazwa, katalog=okno.katalog))
+        model, _host = self._wybrany_model_czatu()
+        if model:
+            self._sprawdz_narzedzia(model)
 
     # --- zapisane rozmowy ------------------------------------------------------
     def _wypelnij_liste_rozmow(self):
@@ -11098,6 +12760,10 @@ class MainWindow(QMainWindow):
                 self._uruchom_watek("rozmowy", worker, worker.zakonczono, self._po_liscie_rozmow)
             return
         self.lista_rozmow.clear()
+        # WHAT: projekt (rozmowa z katalogiem roboczym) = folder w kolorze dostępu, zwykły czat = dymek.
+        # WHY:  prośba użytkownika 2026-12-08: "po lewej niech pokazuje, co jest projektem, co czatem"
+        ikona_projektu = ikona("folder", PALETA.uwaga, rozmiar=14)
+        ikona_czatu = ikona("czat", PALETA.wyciszony, rozmiar=14)
         for r in self._rozmowy:
             data = time.strftime("%d.%m.%Y %H:%M", time.localtime(r["zmieniono"]))
             # WHY: sama nazwa bez tagu ("gemma4") - pełna "gemma4:26b-a4b-it-q8_0" zawijała się
@@ -11105,7 +12771,9 @@ class MainWindow(QMainWindow):
             model = _skroc_nazwe_modelu_hf(r["model"]).split(":")[0] if r["model"] else ""
             element = QListWidgetItem(f"{r['tytul']}\n{data}" + (f"  ·  {model}" if model else ""))
             element.setData(Qt.ItemDataRole.UserRole, r["id"])
-            element.setToolTip(r["tytul"])
+            element.setIcon(ikona_projektu if r.get("katalog") else ikona_czatu)
+            element.setToolTip(_("Projekt: {tytul}\nKatalog: {katalog}").format(tytul=r["tytul"], katalog=r["katalog"])
+                               if r.get("katalog") else r["tytul"])
             self.lista_rozmow.addItem(element)
             if r["id"] == self._czat_id:
                 element.setSelected(True)
@@ -11126,9 +12794,11 @@ class MainWindow(QMainWindow):
             r = wg_id.get(element.data(Qt.ItemDataRole.UserRole))
             element.setHidden(bool(szukane) and not (r and szukane in r["szukaj"]))
 
-    def _zapisz_biezaca_rozmowe(self):
+    def _zapisz_biezaca_rozmowe(self, pusta=False):
         # WHAT: zapis po każdej odpowiedzi (także przerwanej i z błędem).
-        if not self._czat:
+        # WHY:  pusta=True - nowy projekt zapisuje się od razu (z nazwą), żeby był na liście przed
+        #       pierwszym pytaniem; zwykła nowa rozmowa dalej dopiero po pierwszej odpowiedzi
+        if not self._czat and not pusta:
             return
         if self._czat_id is None:
             self._czat_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
@@ -11137,7 +12807,7 @@ class MainWindow(QMainWindow):
         try:
             wpis = zapisz_rozmowe(self._czat_id, self._czat_utworzono, self._czat,
                                   model["nazwa"] if model else "", host["adres"] if host else "", self._czat_tytul,
-                                  self._katalog_roboczy)
+                                  self._katalog_roboczy, dostep_do_zapisu(self._dostep()))
         except OSError as e:
             self._uwaga_czatu(_("Nie udało się zapisać rozmowy: {blad}").format(blad=e), "warn")
             return
@@ -11163,9 +12833,13 @@ class MainWindow(QMainWindow):
         self._czat_utworzono = dane.get("utworzono") or time.time()
         self._czat_tytul = dane.get("tytul") if dane.get("tytul_wlasny") else None
         self._uwaga_czatu("")
-        # WHY: katalog roboczy wraca razem z rozmową - o ile nadal istnieje
+        # WHY: katalog roboczy i przełączniki dostępu wracają razem z rozmową - katalog o ile nadal istnieje
+        dostep = dostep_rozmowy(dane)
+        self._szukaj_w_internecie, self._mcp_w_czacie = dostep["internet"], dostep["mcp"]
+        self._konsola_w_czacie = dostep["konsola"]
+        self._pamiec_w_czacie = dostep["pamiec"]
         katalog = dane.get("katalog")
-        self._ustaw_katalog_roboczy(katalog if katalog and Path(katalog).is_dir() else None)
+        self._ustaw_katalog_roboczy(katalog if katalog and Path(katalog).is_dir() else None, zapisz=False)
         # WHY: dalej rozmawiamy tym samym modelem - o ile jest jeszcze na liście
         indeks = self.combo_czat_model.findData(f"{dane.get('host', '')}|{dane.get('model', '')}")
         if indeks >= 0:
@@ -11210,6 +12884,13 @@ class MainWindow(QMainWindow):
             return
         self._czat = dane.get("wiadomosci", [])
         self._czat_tytul = dane.get("tytul") if dane.get("tytul_wlasny") else None
+        # WHY: przełączniki dostępu i katalog mogły się zmienić w przeglądarce - okno pokazuje to samo
+        dostep = dostep_rozmowy(dane)
+        self._szukaj_w_internecie, self._mcp_w_czacie = dostep["internet"], dostep["mcp"]
+        self._konsola_w_czacie = dostep["konsola"]
+        self._pamiec_w_czacie = dostep["pamiec"]
+        katalog = dane.get("katalog")
+        self._ustaw_katalog_roboczy(katalog if katalog and Path(katalog).is_dir() else None, zapisz=False)
         self._pokaz_czat(do_dolu=True)
         self._pokaz_kontekst()
         if kto_prowadzi_rozmowe(id_rozmowy) != "www":
@@ -11363,22 +13044,26 @@ class MainWindow(QMainWindow):
         wyszukiwanie = None
         if self._szukanie_aktywne():
             # WHY: do zapytań sam tekst pytania - bez treści dołączonych plików
+            # WHY: model z narzędziami sam decyduje, czy szukać (web_search) - bez wyszukiwania przy każdym pytaniu
             wyszukiwanie = {"zrodlo": wyszukiwanie_ustawienie("zrodlo", "wylaczone"),
-                            "pytanie": self._czat[-1].get("tresc", ""), "emb": self._model_embeddingow()}
+                            "pytanie": self._czat[-1].get("tresc", ""), "emb": self._model_embeddingow(),
+                            "narzedzie": "tools" in model.get("mozliwosci", [])}
         self._czat.append({"rola": "assistant", "kto": _skroc_nazwe_modelu_hf(model["nazwa"]),
                            "tresc": "", "myslenie": "", "trwa": True, "start": time.monotonic(),
                            "gb": model["rozmiar"] / 1024 ** 3,
                            "pliki": bool(self._katalog_roboczy) or self._mcp_aktywne()})
-        if wyszukiwanie:
+        if wyszukiwanie and not wyszukiwanie["narzedzie"]:
             self._czat[-1]["etap"] = _("Układam zapytania do wyszukiwarki...")
         self._pokaz_czat(do_dolu=True)
         dokumenty = dokumenty_rozmowy(self._czat)
         if dokumenty:
             self._czat[-1]["szuka"] = True
         worker = CzatWorker(host["adres"], model["nazwa"], historia, dokumenty, self._parametr_myslenia(model),
-                            wyszukiwanie, self._katalog_roboczy, self._mcp_aktywne())
+                            wyszukiwanie, self._katalog_roboczy, self._mcp_aktywne(), self._konsola_aktywna(),
+                            self._szukaj_w_internecie, self._pamiec_aktywna())
         worker.uwaga.connect(self._czat_uwaga_workera)
         self._czat_worker = worker
+        self._odswiez_pamiec()
         self._czat_odswiezenie_zaplanowane = False
         worker.fragment.connect(self._czat_fragment)
         worker.ladowanie.connect(self._czat_ladowanie)
@@ -11487,27 +13172,39 @@ class MainWindow(QMainWindow):
             self._czat[-1]["zrodla"] = zrodla
             self._czat_odswiez_ostatnia()
 
-    # --- katalog roboczy (narzędzia do plików) ---------------------------------
     def _wybierz_katalog_roboczy(self):
-        # WHY: przycisk nie zmienia stanu sam - zaznaczenie pokazuje tylko, czy katalog jest wybrany
-        self.btn_czat_katalog.setChecked(bool(self._katalog_roboczy))
+        # WHAT: okno wyboru folderu; True = wybrano katalog.
         start = self._katalog_roboczy or str(Path.home())
         katalog = QFileDialog.getExistingDirectory(self, _("Katalog roboczy dla czatu"), start)
         if katalog:
             self._ustaw_katalog_roboczy(katalog)
+        return bool(katalog)
 
-    def _ustaw_katalog_roboczy(self, katalog):
+    def _przelacz_katalog_roboczy(self, wlacz):
+        # WHAT: przełącznik "Katalog roboczy" - włączenie najpierw pyta o folder (bez wyboru zostaje wyłączony).
+        if wlacz:
+            self._wybierz_katalog_roboczy()
+        else:
+            self._ustaw_katalog_roboczy(None)
+        self._odswiez_dostep()
+
+    def _ustaw_katalog_roboczy(self, katalog, zapisz=True):
+        # WHAT: katalog roboczy rozmowy (None = bez plików); zapisz=False przy otwieraniu zapisanej rozmowy.
         if katalog != self._katalog_roboczy:
-            self._zamknij_podglad()
+            self._zamknij_podglad(z_anulowaniem=False)  # WHY: katalog i tak się zmienia - tylko Zapisz / Odrzuć
         self._katalog_roboczy = katalog
-        self._odswiez_katalog_roboczy()
+        if not katalog:
+            self._konsola_w_czacie = False  # WHY: konsola działa tylko w katalogu roboczym
+        self._odswiez_dostep()
         if katalog:
             zapamietaj_katalog_roboczy(katalog)  # WHY: tylko takie katalogi dostanie czat w przeglądarce
             model, _host = self._wybrany_model_czatu()
-            if model and "tools" not in model.get("mozliwosci", []):
+            if zapisz and model and "tools" not in model.get("mozliwosci", []):
                 self._uwaga_czatu(_("{model} nie umie korzystać z narzędzi - do pracy na plikach wybierz model "
                                     "z tagiem \"narzędzia\" (np. qwen3, gemma4).").format(
                                         model=_skroc_nazwe_modelu_hf(model["nazwa"])), "warn")
+        if zapisz:
+            self._zapisz_dostep()
 
     @staticmethod
     def _nazwa_trybu_zapisu(tryb):
@@ -11548,21 +13245,28 @@ class MainWindow(QMainWindow):
         uk.setSpacing(10)
         gora = QHBoxLayout()
         gora.setSpacing(6)
-        self.lbl_podglad = _etykieta("", "h3")
-        self.lbl_podglad.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        # WHY: skracana od początku (liczy się nazwa pliku) - długa ścieżka rozpychała panel, a rozmowa obok
+        #      robiła się za wąska (od 1.5.0 lewa kolumna z drzewem plików zostaje widoczna)
+        self.lbl_podglad = EtykietaSkracana("", tryb=Qt.TextElideMode.ElideLeft)
+        self.lbl_podglad.setProperty("role", "h3")
         gora.addWidget(self.lbl_podglad, 1)
         self._chipy_podgladu = {}
         grupa = QButtonGroup(karta)
         for tryb, nazwa, dymek in (
                 ("kod", _("Kod"), _("Treść pliku z numerami linii")),
+                ("markdown", _("Markdown"), _("Plik Markdown tak, jak wygląda - nagłówki, listy, tabele, kod")),
                 ("zmiany", _("Zmiany"), _("Co zmienił model - względem wersji sprzed pierwszej zmiany w tej sesji")),
-                ("strona", _("Strona"), _("Strona tak, jak w przeglądarce - także gry z JavaScriptem"))):
+                ("strona", _("Strona"), _("Strona tak, jak w przeglądarce - także gry z JavaScriptem")),
+                ("obraz", _("Obraz"), _("Obraz tak, jak wygląda - zmniejszony do panelu"))):
             chip = self._chip(nazwa, lambda _c=False, t=tryb: self._tryb_podgladu(t))
+            chip.setProperty("rozmiar", "maly")  # WHY: węższy panel - rozmowa obok zostaje szersza
             chip.setToolTip(dymek)
             grupa.addButton(chip)
             gora.addWidget(chip)
             self._chipy_podgladu[tryb] = chip
         otworz = self._przycisk("", "otworz", slot=self._otworz_plik_podgladu)
+        otworz.setObjectName("iconButton")
+        otworz.setFixedSize(28, 28)
         otworz.setToolTip(_("Otwórz w domyślnym programie"))
         gora.addWidget(otworz)
         zamknij = QPushButton()
@@ -11572,13 +13276,41 @@ class MainWindow(QMainWindow):
         zamknij.clicked.connect(self._zamknij_podglad)
         gora.addWidget(zamknij)
         uk.addLayout(gora)
+        # WHAT: linia stanu pliku + "Wczytaj z dysku" (gdy plik zmienił się pod niezapisanymi poprawkami)
+        #       i "Zapisz" (Ctrl+S) - widok "Kod" to edytor (prośba użytkownika 2026-12-08)
+        info = QHBoxLayout()
+        info.setSpacing(8)
         self.lbl_podglad_info = _etykieta("", "muted")
-        uk.addWidget(self.lbl_podglad_info)
+        self.lbl_podglad_info.setWordWrap(True)
+        info.addWidget(self.lbl_podglad_info, 1)
+        self.btn_wczytaj_z_dysku = QPushButton(_("Wczytaj z dysku"))
+        self.btn_wczytaj_z_dysku.setObjectName("link")
+        self.btn_wczytaj_z_dysku.setToolTip(_("Porzuć swoje niezapisane poprawki i pokaż plik taki, jaki jest na dysku"))
+        self.btn_wczytaj_z_dysku.clicked.connect(self._wczytaj_z_dysku)
+        self.btn_wczytaj_z_dysku.hide()
+        info.addWidget(self.btn_wczytaj_z_dysku)
+        self.btn_zapisz_plik = QPushButton(_("Zapisz"))
+        self.btn_zapisz_plik.setObjectName("primarySmall")
+        self.btn_zapisz_plik.setToolTip(_("Zapisz plik (Ctrl+S)"))
+        self.btn_zapisz_plik.setEnabled(False)
+        self.btn_zapisz_plik.clicked.connect(self._zapisz_plik_podgladu)
+        info.addWidget(self.btn_zapisz_plik)
+        uk.addLayout(info)
         self.stos_podgladu = QStackedWidget()
-        self.widok_podgladu_kod = WidokRoznicy("")
+        self.widok_podgladu_kod = EdytorKodu()
+        self.widok_podgladu_kod.modificationChanged.connect(self._stan_edytora)
+        zapisz = QShortcut(QKeySequence.StandardKey.Save, self.widok_podgladu_kod)
+        zapisz.setContext(Qt.ShortcutContext.WidgetShortcut)
+        zapisz.activated.connect(self._zapisz_plik_podgladu)
         self.widok_podgladu_zmiany = WidokRoznicy("")
+        self.widok_podgladu_obraz = WidokObrazu()
+        self.widok_podgladu_md = WidokMarkdown()
+        self.widok_podgladu_md.otworz_plik.connect(self._otworz_podglad_z_linku)
+        self.widok_podgladu_md.przelacz_zadanie.connect(self._przelacz_zadanie_md)
+        self.stos_podgladu.addWidget(self.widok_podgladu_md)
         self.stos_podgladu.addWidget(self.widok_podgladu_kod)
         self.stos_podgladu.addWidget(self.widok_podgladu_zmiany)
+        self.stos_podgladu.addWidget(self.widok_podgladu_obraz)
         # WHY: widok strony powstaje dopiero przy pierwszym podglądzie strony (_wczytaj_podglad) -
         #      silnik Chromium kosztuje pamięć i czas startu, a większość rozmów go nie potrzebuje;
         #      bez QtWebEngine "Strona" otwiera zwykłą przeglądarkę (patrz _tryb_podgladu)
@@ -11595,38 +13327,90 @@ class MainWindow(QMainWindow):
         return karta
 
     def _otworz_podglad(self, sciezka):
-        # WHAT: podgląd pliku z katalogu roboczego rozmowy; lista rozmów i karta modelu się chowają.
+        # WHAT: podgląd pliku z katalogu roboczego rozmowy (obok kolumny czatu, która zostaje).
         if not sciezka:
             return
         if not self._katalog_roboczy:
-            self._uwaga_czatu(_("Ten plik jest w katalogu roboczym, który nie jest teraz otwarty - wybierz go "
-                                "przyciskiem z folderem."), "warn")
+            self._uwaga_czatu(_("Ten plik jest w katalogu roboczym, który nie jest teraz otwarty - włącz go w panelu "
+                                "\"Dostęp w tej rozmowie\"."), "warn")
             return
         try:
             _korzen, plik = _sciezka_w_katalogu(self._katalog_roboczy, sciezka)
         except ValueError as e:
             self._uwaga_czatu(str(e), "warn")
             return
-        html_ = plik.suffix.lower() in (".html", ".htm", ".svg")
-        self._podglad = {"sciezka": sciezka, "plik": str(plik), "mtime": None,
-                         "tryb": "strona" if html_ and QWebEngineView is not None else "kod"}
+        if self._podglad and self._podglad.get("plik") == str(plik):
+            return  # WHY: ten sam plik - zostaje z poprawkami i pozycją kursora
+        if not self._czy_porzucic_edycje():
+            return
+        self.widok_podgladu_kod.document().setModified(False)
+        # WHY: zawsze najpierw Kod (prośba użytkownika 2026-12-08: strona tylko po kliknięciu "Strona" -
+        #      gra uruchamiała się sama przy każdym kliknięciu pliku); zdjęcie od razu jako Obraz
+        #      Markdown od razu sformatowany (to tylko tekst, nic się nie uruchamia; edycja w "Kod")
+        koncowka = plik.suffix.lower()
+        self._podglad = {"sciezka": sciezka, "plik": str(plik), "mtime": None, "wczytany": None,
+                         "tryb": "obraz" if koncowka in _ROZSZERZENIA_OBRAZOW - {".svg"}
+                         else "markdown" if koncowka in _ROZSZERZENIA_MARKDOWN else "kod",
+                         "obraz": koncowka in _ROZSZERZENIA_OBRAZOW, "strona": koncowka in _ROZSZERZENIA_STRON,
+                         "markdown": koncowka in _ROZSZERZENIA_MARKDOWN}
         self.lbl_podglad.setText(sciezka)
         otwarty = self.karta_podgladu.isVisible()
-        self.kolumna_czatu.hide()
+        # WHY: od 1.5.0 lewa kolumna (model, dostęp, drzewo plików) zostaje - zwęża się sama rozmowa
         self.karta_podgladu.show()
         if not otwarty:
-            # WHY: po ułożeniu okna - wcześniej splitter nie zna jeszcze nowej szerokości
-            QTimer.singleShot(0, lambda: self.podzial_czatu.setSizes([1, 1]))
+            # WHY: po ułożeniu okna - wcześniej splitter nie zna jeszcze nowej szerokości; rozmowa dostaje
+            #      więcej (55/45), bo od 1.5.0 obok zostaje lewa kolumna z drzewem plików
+            QTimer.singleShot(30, self._uloz_podzial_czatu)
         self._wczytaj_podglad()
         self._zegar_podgladu.start()
 
-    def _zamknij_podglad(self):
-        if not hasattr(self, "karta_podgladu") or self._podglad is None:
+    def _przelacz_zadanie_md(self, numer):
+        # WHAT: klik w pole wyboru w widoku Markdown -> "[ ]" <-> "[x]" w edytorze (niezapisana poprawka,
+        #       zapis jak zawsze: "Zapisz" / Ctrl+S); widok od razu pokazuje nowy stan.
+        p, ed = self._podglad, self.widok_podgladu_kod
+        if not p or not p.get("edycja"):
+            self._uwaga_czatu(_("Tego pliku nie da się zmienić w edytorze (ponad 2 MB albo nie w UTF-8)."), "warn")
             return
+        pozycje = pozycje_zadan_markdown(ed.toPlainText())
+        if numer >= len(pozycje):
+            return
+        linia, kolumna = pozycje[numer]
+        blok = ed.document().findBlockByNumber(linia)
+        k = QTextCursor(blok)
+        k.setPosition(blok.position() + kolumna)
+        k.setPosition(blok.position() + kolumna + 1, QTextCursor.MoveMode.KeepAnchor)
+        k.insertText(" " if k.selectedText() in "xX" else "x")   # WHY: przez kursor - działa Ctrl+Z w edytorze
+        self._wczytaj_podglad()
+
+    def _otworz_podglad_z_linku(self, pelna):
+        # WHAT: link względny w pliku Markdown (np. do docs/a.md) -> podgląd tamtego pliku z katalogu roboczego.
+        if not self._katalog_roboczy:
+            return
+        try:
+            wzgledna = str(Path(pelna).relative_to(Path(self._katalog_roboczy).resolve()))
+        except ValueError:
+            self._uwaga_czatu(_("Link prowadzi poza katalog roboczy."), "warn")
+            return
+        if Path(pelna).is_file():
+            self._otworz_podglad(wzgledna)
+        else:
+            self._uwaga_czatu(_("Nie ma takiego pliku: {sciezka}").format(sciezka=wzgledna), "warn")
+
+    def _uloz_podzial_czatu(self):
+        # WHAT: rozmowa 55%, podgląd 45% szerokości - w pikselach z obecnej szerokości podziału.
+        szerokosc = self.podzial_czatu.width() - self.podzial_czatu.handleWidth()
+        self.podzial_czatu.setSizes([int(szerokosc * 0.55), szerokosc - int(szerokosc * 0.55)])
+
+    def _zamknij_podglad(self, z_anulowaniem=True):
+        if not hasattr(self, "karta_podgladu") or self._podglad is None:
+            return True
+        if not self._czy_porzucic_edycje(z_anulowaniem):
+            return False
+        self.widok_podgladu_kod.document().setModified(False)
         self._podglad = None
         self._zegar_podgladu.stop()
         self.karta_podgladu.hide()
-        self.kolumna_czatu.show()
+        return True
 
     def _tryb_podgladu(self, tryb):
         if self._podglad is None:
@@ -11668,19 +13452,52 @@ class MainWindow(QMainWindow):
         for kod, chip in self._chipy_podgladu.items():
             chip.setChecked(kod == tryb)
         self._chipy_podgladu["zmiany"].setEnabled(p["plik"] in self._przed_zmianami)
+        # WHY: "Strona" tylko dla HTML/SVG, "Obraz" tylko dla obrazów; plik binarny (zdjęcie, archiwum) nie ma
+        #      tekstu, więc bez "Kod" i "Zmiany" (prośba użytkownika: "nie ma mieć przycisku Kod czy Zmiany")
+        binarny_ = dane is not None and b"\0" in dane[:8192]
+        self._chipy_podgladu["kod"].setVisible(not binarny_)
+        self._chipy_podgladu["zmiany"].setVisible(not binarny_)
+        self._chipy_podgladu["strona"].setVisible(p["strona"])
+        self._chipy_podgladu["obraz"].setVisible(p["obraz"])
+        self._chipy_podgladu["markdown"].setVisible(p["markdown"])
+        ed = self.widok_podgladu_kod
         if dane is None:
             self.lbl_podglad_info.setText(_("Pliku jeszcze nie ma albo nie da się go odczytać."))
-            self.widok_podgladu_kod.setPlainText("")
-            self.stos_podgladu.setCurrentWidget(self.widok_podgladu_kod)
+            if not ed.document().isModified():
+                self._wczytuje_edytor = True
+                ed.setPlainText("")
+                self._wczytuje_edytor = False
+                ed.setReadOnly(True)
+            self.stos_podgladu.setCurrentWidget(ed)
             return
         binarny = b"\0" in dane[:8192]
-        tekst = "" if binarny else dane.decode("utf-8", errors="replace")
-        linie = tekst.splitlines()
+        # WHY: edycja tylko tekstu w UTF-8 do 2 MB - zapis "zastąpionych" znaków zepsułby inne kodowanie
+        try:
+            tekst = "" if binarny else dane.decode("utf-8")
+            p["edycja"] = not binarny and len(dane) <= _MAKS_EDYCJI_PLIKU
+        except UnicodeDecodeError:
+            tekst = dane.decode("utf-8", errors="replace")
+            p["edycja"] = False
+        p["crlf"] = "\r\n" in tekst  # WHY: Qt zamienia \r\n na \n - przy zapisie wraca to, co było w pliku
         self.lbl_podglad_info.setText(
             _("{kb} KB · zmieniony {godzina} · odświeża się sam").format(
                 kb=max(1, len(dane) // 1024), godzina=time.strftime("%H:%M:%S", time.localtime(p["mtime"])))
-            if not binarny else _("plik binarny - użyj \"Otwórz\" albo \"Strona\""))
-        if tryb == "strona" and QWebEngineView is not None:
+            if not binarny or p["obraz"] else _("plik binarny - otwórz go w domyślnym programie (przycisk ze strzałką)"))
+        if tryb == "obraz" and p["obraz"]:
+            rozmiar = self.widok_podgladu_obraz.ustaw(str(plik))
+            if rozmiar is None:
+                self.lbl_podglad_info.setText(_("Nie udało się odczytać obrazu - otwórz go w domyślnym programie."))
+            else:
+                self.lbl_podglad_info.setText(_("{szer}×{wys} px · {kb} KB · zmieniony {godzina} · odświeża się sam").format(
+                    szer=rozmiar.width(), wys=rozmiar.height(), kb=max(1, len(dane) // 1024),
+                    godzina=time.strftime("%H:%M:%S", time.localtime(p["mtime"]))))
+            self.stos_podgladu.setCurrentWidget(self.widok_podgladu_obraz)
+        elif tryb == "markdown" and p["markdown"]:
+            # WHY: z niezapisanymi poprawkami pokazujemy je (podgląd tego, co piszesz), inaczej plik z dysku
+            tresc = ed.toPlainText() if ed.document().isModified() else tekst
+            self.widok_podgladu_md.pokaz(tresc, plik)
+            self.stos_podgladu.setCurrentWidget(self.widok_podgladu_md)
+        elif tryb == "strona" and QWebEngineView is not None:
             if self.widok_podgladu_strona is None:
                 self.widok_podgladu_strona = QWebEngineView()
                 self.stos_podgladu.addWidget(self.widok_podgladu_strona)
@@ -11693,12 +13510,88 @@ class MainWindow(QMainWindow):
             self.widok_podgladu_zmiany.setPlainText(roznica)
             self.stos_podgladu.setCurrentWidget(self.widok_podgladu_zmiany)
         else:
-            pozycja = self.widok_podgladu_kod.verticalScrollBar().value()
-            szer = len(str(len(linie)))
-            self.widok_podgladu_kod.setPlainText(
-                "\n".join(f"{nr:>{szer}} │ {linia}" for nr, linia in enumerate(linie, 1)) if not binarny else "")
-            self.widok_podgladu_kod.verticalScrollBar().setValue(pozycja)  # WHY: odświeżenie nie skacze na górę
-            self.stos_podgladu.setCurrentWidget(self.widok_podgladu_kod)
+            self.stos_podgladu.setCurrentWidget(ed)
+        # WHAT: edytor - nowa treść z dysku, chyba że są niezapisane poprawki (wtedy ostrzeżenie)
+        tekst_ed = tekst.replace("\r\n", "\n")
+        if ed.document().isModified():
+            if tekst_ed != p.get("wczytany"):
+                self.lbl_podglad_info.setText(_("Plik zmienił się na dysku (np. zapisał go model) - \"Zapisz\" "
+                                                "nadpisze tamte zmiany."))
+                self.btn_wczytaj_z_dysku.show()
+            else:
+                self.lbl_podglad_info.setText(_("Niezapisane zmiany - Ctrl+S zapisuje."))
+            return
+        self.btn_wczytaj_z_dysku.hide()
+        if tekst_ed != ed.toPlainText() or p.get("wczytany") is None:
+            pozycja, kursor = ed.verticalScrollBar().value(), ed.textCursor().position()
+            self._wczytuje_edytor = True   # WHY: setPlainText zgłasza "zmieniony" - to nie poprawki użytkownika
+            ed.setPlainText("" if binarny else tekst_ed)
+            self._wczytuje_edytor = False
+            k = ed.textCursor()
+            k.setPosition(min(kursor, len(ed.toPlainText())))
+            ed.setTextCursor(k)
+            ed.verticalScrollBar().setValue(pozycja)  # WHY: odświeżenie nie skacze na górę
+            ed.document().setModified(False)
+        p["wczytany"] = tekst_ed
+        ed.setReadOnly(not p["edycja"])
+        # WHY: obraz, plik binarny, ponad 2 MB - nie ma czego zapisywać, przycisk tylko mylił
+        self.btn_zapisz_plik.setVisible(p["edycja"])
+        if not p["edycja"] and not binarny:
+            self.lbl_podglad_info.setText(self.lbl_podglad_info.text() + " · " + _("tylko do podglądu (plik ponad 2 MB "
+                                                                                 "albo nie w UTF-8)"))
+
+    def _stan_edytora(self, zmieniony):
+        self.btn_zapisz_plik.setEnabled(zmieniony)
+        # WHY: setPlainText przy wczytaniu pliku zgłasza na chwilę "zmieniony" - informacja o pliku
+        #      (rozmiar, godzina, wymiary obrazu) zamieniała się wtedy w "Niezapisane zmiany"
+        if getattr(self, "_wczytuje_edytor", False):
+            return
+        if zmieniony and not self.btn_wczytaj_z_dysku.isVisible():
+            self.lbl_podglad_info.setText(_("Niezapisane zmiany - Ctrl+S zapisuje."))
+
+    def _zapisz_plik_podgladu(self):
+        # WHAT: zapis poprawek z edytora - przez plik tymczasowy i os.replace (jak zapisy modelu).
+        p, ed = self._podglad, self.widok_podgladu_kod
+        if not p or not p.get("edycja") or not ed.document().isModified():
+            return True
+        tekst = ed.toPlainText()
+        try:
+            zapisz_zmiane_pliku({"plik": p["plik"], "nowa": tekst.replace("\n", "\r\n") if p.get("crlf") else tekst})
+            p["mtime"] = Path(p["plik"]).stat().st_mtime
+        except OSError as e:
+            self._uwaga_czatu(_("Nie udało się zapisać pliku: {blad}").format(blad=e), "warn")
+            return False
+        p["wczytany"] = tekst
+        ed.document().setModified(False)
+        self.btn_wczytaj_z_dysku.hide()
+        self.lbl_podglad_info.setText(_("Zapisano {godzina} · odświeża się sam").format(
+            godzina=time.strftime("%H:%M:%S", time.localtime(p["mtime"]))))
+        self.wpis_log(_("Zapisano plik: {sciezka}").format(sciezka=p["sciezka"]))
+        self._odswiez_drzewo()
+        return True
+
+    def _wczytaj_z_dysku(self):
+        if self._podglad:
+            self.widok_podgladu_kod.document().setModified(False)
+            self._podglad["wczytany"] = None
+            self._wczytaj_podglad()
+
+    def _czy_porzucic_edycje(self, z_anulowaniem=True):
+        # WHAT: niezapisane poprawki w edytorze -> Zapisz / Odrzuć (/ Anuluj); False = zostajemy przy pliku.
+        if not self._podglad or not self.widok_podgladu_kod.document().isModified():
+            return True
+        przyciski = QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+        if z_anulowaniem:
+            przyciski |= QMessageBox.StandardButton.Cancel
+        odp = QMessageBox.question(self, _("Niezapisane zmiany"),
+                                   _("Plik {sciezka} ma niezapisane zmiany. Zapisać je?").format(
+                                       sciezka=self._podglad["sciezka"]), przyciski, QMessageBox.StandardButton.Save)
+        if odp == QMessageBox.StandardButton.Save:
+            return self._zapisz_plik_podgladu()
+        if odp == QMessageBox.StandardButton.Discard:
+            self.widok_podgladu_kod.document().setModified(False)
+            return True
+        return False
 
     def _zmiana_zapisu_domyslnego(self, _indeks=None):
         tryb = self.combo_zapis_domyslny.currentData()
@@ -11716,26 +13609,180 @@ class MainWindow(QMainWindow):
         self.wpis_log(_("Zapis w katalogu {katalog}: {tryb}.").format(katalog=katalog, tryb=opis.lower()))
 
     def _odswiez_katalog_roboczy(self):
-        if not hasattr(self, "ramka_katalogu"):
+        # WHY: dawna nazwa (pasek katalogu nad polem) - wołana z wielu miejsc; dziś to panel dostępu
+        self._odswiez_dostep()
+
+    def _dostep(self):
+        # WHAT: przełączniki dostępu bieżącej rozmowy (do pliku rozmowy).
+        return {"internet": bool(self._szukaj_w_internecie), "konsola": bool(self._konsola_w_czacie),
+                "mcp": bool(self._mcp_w_czacie), "pamiec": bool(self._pamiec_w_czacie)}
+
+    def _zapisz_dostep(self):
+        # WHAT: zmiana przełącznika w zapisanej rozmowie trafia od razu do jej pliku.
+        # WHY:  inaczej wyłączony internet albo inny katalog wróciłyby po przejściu do innej rozmowy;
+        #       nie w trakcie odpowiedzi ani gdy rozmowę prowadzi przeglądarka (zapisy by się nadpisały).
+        if (self._czat_id is None or self._czat_worker is not None
+                or kto_prowadzi_rozmowe(self._czat_id) == "www"):
+            return
+        try:
+            wpis = zmien_dostep_rozmowy(self._czat_id, self._katalog_roboczy, self._dostep())
+        except (OSError, ValueError):
+            return  # WHY: pliku jeszcze nie ma albo zniknął - zapisze się z kolejną odpowiedzią
+        if self._rozmowy is not None:
+            self._rozmowy = [wpis if r["id"] == self._czat_id else r for r in self._rozmowy]
+
+    def _przelacz_pamiec(self, wlacz):
+        self._pamiec_w_czacie = wlacz
+        self._odswiez_dostep()
+        self._zapisz_dostep()
+
+    def _pamiec_aktywna(self):
+        return bool(self._pamiec_w_czacie and self._katalog_roboczy)
+
+    def _odswiez_pamiec(self):
+        # WHAT: linia pod przełącznikiem: "AGENTS.md · 2,4 KB" albo "jeszcze go nie ma" + "Podsumuj".
+        if not hasattr(self, "ramka_pamieci"):
+            return
+        self.ramka_pamieci.setVisible(self._pamiec_aktywna())
+        if not self._pamiec_aktywna():
+            return
+        plik = Path(self._katalog_roboczy) / PLIK_PAMIECI
+        try:
+            rozmiar = plik.stat().st_size if plik.is_file() else None
+        except OSError:
+            rozmiar = None
+        if rozmiar is None:
+            self.lbl_pamiec.setText(_("{plik} · jeszcze go nie ma").format(plik=PLIK_PAMIECI))
+        else:
+            self.lbl_pamiec.setText(_("{plik} · {kb:.1f} KB").format(plik=PLIK_PAMIECI, kb=rozmiar / 1024))
+        self.lbl_pamiec.setToolTip(_("Model widzi pierwsze {n} tys. znaków - dłuższy plik czyta narzędziem.").format(
+            n=_MAKS_PAMIECI // 1000) if rozmiar and rozmiar > _MAKS_PAMIECI else "")
+        trwa = self._w_toku("pamiec")
+        self.btn_podsumuj.setText(_("Podsumowuję...") if trwa else _("Podsumuj"))
+        self.btn_podsumuj.setEnabled(not trwa and bool(self._czat) and self._czat_worker is None)
+
+    def _podsumuj_pamiec(self):
+        # WHAT: "Podsumuj" - model pisze nową treść AGENTS.md z tej rozmowy, potem okno ze zmianą.
+        model, host = self._wybrany_model_czatu()
+        if not (model and host and self._pamiec_aktywna() and self._czat) or self._czat_worker is not None:
             return
         katalog = self._katalog_roboczy
-        self.btn_czat_katalog.setChecked(bool(katalog))
-        self.ramka_katalogu.setVisible(bool(katalog))
-        if not katalog:
+        czat = [dict(w) for w in self._czat]
+        worker = FunkcjaWorker(lambda: podsumuj_do_pamieci(host["adres"], model["nazwa"], czat, katalog,
+                                                           parametr_myslenia(model, False)))
+        self._uruchom_watek("pamiec", worker, worker.zakonczono,
+                            lambda ok, wynik: self._po_podsumowaniu(ok, wynik, katalog))
+        self._odswiez_pamiec()
+
+    def _po_podsumowaniu(self, ok, wynik, katalog):
+        QTimer.singleShot(300, self._odswiez_pamiec)  # WHY: wątek kończy run() chwilę po sygnale
+        if not ok:
+            self._uwaga_czatu(_("Nie udało się podsumować rozmowy: {blad}").format(blad=wynik), "warn")
             return
-        krotko = katalog.replace(str(Path.home()), "~", 1)
-        tryb, wlasny = self._tryb_zapisu(katalog)
-        if tryb == "zawsze":
-            zapis = _("zapis bez pytania (zawsze)")
-        elif katalog in self._katalogi_sesji:
-            zapis = _("zapis bez pytania (do zamknięcia programu)")
-        elif tryb == "sesja":
-            zapis = _("zgoda raz na sesję")
+        if katalog != self._katalog_roboczy:
+            return  # WHY: w międzyczasie zmieniono katalog - podsumowanie dotyczyło innego projektu
+        stara, nowa = wynik
+        okno = DialogPodsumowania(stara, nowa, self)
+        okno.exec()
+        plik = Path(katalog) / PLIK_PAMIECI
+        if okno.wybor == "zapisz":
+            try:
+                zapisz_zmiane_pliku({"plik": str(plik), "nowa": nowa})
+            except OSError as e:
+                self._uwaga_czatu(_("Nie udało się zapisać pliku: {blad}").format(blad=e), "warn")
+                return
+            # WHY: widok "Zmiany" w podglądzie pokazuje, co dopisało podsumowanie
+            self._przed_zmianami.setdefault(str(plik.resolve()), stara)
+            self.wpis_log(_("Zapisano pamięć projektu: {plik}").format(plik=plik))
+            self._odswiez_drzewo(wymus=True)
+            self._odswiez_pamiec()
+            if self._podglad and Path(self._podglad["plik"]) == plik.resolve():
+                self._wczytaj_podglad()
+        elif okno.wybor == "popraw":
+            # WHAT: nowa wersja w edytorze podglądu jako niezapisana poprawka - zapis "Zapisz" / Ctrl+S
+            if not (self._podglad and Path(self._podglad["plik"]) == plik.resolve()):
+                self._otworz_podglad(PLIK_PAMIECI)
+            if not self._podglad or Path(self._podglad["plik"]) != plik.resolve():
+                return
+            self._podglad["edycja"] = True
+            self._tryb_podgladu("kod")
+            ed = self.widok_podgladu_kod
+            ed.setReadOnly(False)
+            k = QTextCursor(ed.document())
+            k.select(QTextCursor.SelectionType.Document)
+            k.insertText(nowa)   # WHY: przez kursor - dokument jest "zmieniony", a Ctrl+Z wraca do pliku
+            self.btn_zapisz_plik.setVisible(True)
+            self._wczytaj_podglad()
+
+    def _konsola_aktywna(self):
+        return bool(self._konsola_w_czacie and self._katalog_roboczy and konsola_niedostepna() is None)
+
+    def _przelacz_konsole(self, wlacz):
+        self._konsola_w_czacie = wlacz
+        self._odswiez_dostep()
+        self._zapisz_dostep()
+        model, _host = self._wybrany_model_czatu()
+        if wlacz and model:
+            self._sprawdz_narzedzia(model)
+
+    def _odswiez_dostep(self):
+        # WHAT: panel "Dostęp w tej rozmowie" - stany, blokady i dymki z wyjaśnieniem.
+        if not hasattr(self, "sw_dostep_internet"):
+            return
+
+        def ustaw(przelacznik, etykieta, wlaczony, dostepny, dymek):
+            przelacznik.ustaw_cicho(wlaczony and dostepny)
+            przelacznik.setEnabled(dostepny)
+            etykieta.setEnabled(dostepny)
+            przelacznik.setToolTip(dymek)
+            etykieta.setToolTip(dymek)
+
+        zrodlo = wyszukiwanie_ustawienie("zrodlo", "wylaczone")
+        dokad = {"searxng": _("SearXNG na tym komputerze"), "searxng_adres": _("SearXNG pod innym adresem"),
+                 "ollama": _("Ollama (konto na ollama.com)")}.get(zrodlo)
+        ustaw(self.sw_dostep_internet, self.lbl_dostep_internet, self._szukaj_w_internecie, True,
+              _("Wyszukiwanie w odpowiedziach: model ułoży zapytania, program przeczyta strony, a odpowiedź poda "
+                "źródła ({zrodlo}). Polecenia w konsoli dostają dostęp do sieci (np. npm install).").format(
+                    zrodlo=dokad or _("brak źródła - wybierzesz je w Ustawieniach, karta \"Czat\"")))
+        katalog = self._katalog_roboczy
+        self.sw_dostep_katalog.ustaw_cicho(bool(katalog))
+        self.ramka_katalogu.setVisible(bool(katalog))
+        self.btn_zmien_katalog.setVisible(bool(katalog))
+        self.drzewo_plikow.setVisible(bool(katalog))
+        self.ramka_bez_katalogu.setVisible(not katalog)
+        self.lbl_katalog.setText(katalog.replace(str(Path.home()), "~", 1) if katalog else "")
+        self._odswiez_drzewo()
+        if katalog:
+            tryb, wlasny = self._tryb_zapisu(katalog)
+            if katalog in self._katalogi_sesji and tryb != "zawsze":
+                opis = _("bez pytania do zamknięcia programu")
+            else:
+                opis = self._nazwa_trybu_zapisu(tryb).lower()
+            self.btn_katalog_zapis.setText(_("Zapis: {tryb} ▾").format(tryb=opis))
+            self.btn_katalog_zapis.setToolTip(
+                _("Jak model ma zapisywać pliki w tym katalogu - wybór dla tego projektu wygrywa z Ustawieniami.")
+                + ("" if wlasny else " " + _("Teraz: jak w Ustawieniach.")))
+        powod = konsola_niedostepna()
+        if not katalog:
+            dymek_konsoli = _("Najpierw włącz katalog roboczy - polecenia działają tylko w nim.")
+        elif powod:
+            dymek_konsoli = powod
         else:
-            zapis = _("zapis po Twojej zgodzie")
-        self.lbl_katalog.setText(_("Katalog roboczy: {katalog} · {zapis}").format(katalog=krotko, zapis=zapis))
-        self.btn_katalog_zapis.setText(_("Zapis: {tryb} ▾").format(
-            tryb=(self._nazwa_trybu_zapisu(tryb) if wlasny else _("jak w Ustawieniach")).lower()))
+            dymek_konsoli = _("Model może uruchamiać polecenia (testy, budowanie, git) w katalogu roboczym - w "
+                              "piaskownicy i zawsze po Twojej zgodzie. Sieć tylko z włączonym \"Internetem\".")
+        ustaw(self.sw_dostep_konsola, self.lbl_dostep_konsola, self._konsola_w_czacie,
+              bool(katalog) and powod is None, dymek_konsoli)
+        ustaw(self.sw_dostep_pamiec, self.lbl_dostep_pamiec, self._pamiec_w_czacie, bool(katalog),
+              _("Model czyta {plik} przy każdej odpowiedzi i sam dopisuje w nim ustalenia, strukturę i historię "
+                "projektu - nowa rozmowa w tym katalogu zaczyna z całą wiedzą.").format(plik=PLIK_PAMIECI)
+              if katalog else _("Najpierw włącz katalog roboczy - pamięć projektu to plik {plik} w nim.").format(
+                  plik=PLIK_PAMIECI))
+        self._odswiez_pamiec()
+        serwery = [x["nazwa"] for x in serwery_mcp() if x["wlaczony"]]
+        ustaw(self.sw_dostep_mcp, self.lbl_dostep_mcp, self._mcp_w_czacie, bool(serwery),
+              _("Model może używać narzędzi innych programów (serwery: {serwery}). Wymaga modelu z tagiem "
+                "\"narzędzia\".").format(serwery=", ".join(serwery)) if serwery else
+              _("Brak włączonych serwerów MCP - dodasz je w Ustawieniach (karta \"Czat\", \"Serwery MCP\")."))
 
     def _sprawdz_narzedzia(self, model):
         # WHAT: z katalogiem roboczym tylko modele z możliwością "tools" - inne i tak by go nie użyły.
@@ -11746,7 +13793,7 @@ class MainWindow(QMainWindow):
             return False
         if self._katalog_roboczy and "tools" not in model.get("mozliwosci", []):
             self._uwaga_czatu(_("{model} nie umie korzystać z narzędzi - do pracy na plikach wybierz model "
-                                "z tagiem \"narzędzia\" (np. qwen3, gemma4) albo odepnij katalog.").format(
+                                "z tagiem \"narzędzia\" (np. qwen3, gemma4) albo wyłącz katalog roboczy.").format(
                                     model=_skroc_nazwe_modelu_hf(model["nazwa"])), "warn")
             return False
         return True
@@ -11755,6 +13802,8 @@ class MainWindow(QMainWindow):
         if self.sender() is self._czat_worker and self._czat:
             self._czat[-1].setdefault("narzedzia", []).append(krok)
             self._czat_odswiez_ostatnia()
+            # WHY: zapis albo polecenie zmienia pliki - drzewo i znaczniki od razu, nie po 3 s
+            QTimer.singleShot(200, self._odswiez_drzewo)
 
     def _czat_prosba_zapisu(self, zmiana):
         # WHAT: model chce zapisać plik - zgoda zapamiętana dla katalogu albo okienko z podglądem.
@@ -11763,6 +13812,14 @@ class MainWindow(QMainWindow):
             return
         if zmiana.get("mcp"):
             worker.odpowiedz_na_zapis(DialogNarzedziaMcp(zmiana, self).exec() == QDialog.DialogCode.Accepted)
+            return
+        if zmiana.get("konsola"):
+            # WHY: polecenie - pytanie zawsze, poza regułami z Ustawień (sprawdzane już w wątku odpowiedzi)
+            self._powiadom_w_tle(_("Model chce uruchomić polecenie"), zmiana["polecenie"][:200])
+            okno = DialogPolecenia(zmiana, self)
+            okno.exec()
+            self._zapamietaj_regule_konsoli(okno.wybor, zmiana.get("regula", ""))
+            worker.odpowiedz_na_zapis(okno.wybor in ("raz", "zawsze"))
             return
         katalog = self._katalog_roboczy
         # WHY: wersja sprzed PIERWSZEJ zmiany w tej sesji - widok "Zmiany" w podglądzie
@@ -11782,6 +13839,15 @@ class MainWindow(QMainWindow):
             self._odswiez_katalog_roboczy()
         worker.odpowiedz_na_zapis(dialog.wybor is not None)
 
+    def _zapamietaj_regule_konsoli(self, wybor, regula):
+        # WHAT: "Zawsze pozwalaj" / "Blokuj" z okna zgody -> lista w Ustawieniach (i od razu w karcie, gdy jest).
+        if wybor not in ("zawsze", "nigdy") or not regula:
+            return
+        dodaj_regule_konsoli("bez_pytania" if wybor == "zawsze" else "zablokowane", regula)
+        self.wpis_log((_("Konsola: bez pytania - {regula}") if wybor == "zawsze"
+                       else _("Konsola: zablokowane - {regula}")).format(regula=regula))
+        self._pokaz_reguly_konsoli()
+
     def _czat_etap(self, tekst):
         if self.sender() is self._czat_worker and self._czat:
             self._czat[-1]["etap"] = tekst
@@ -11798,22 +13864,15 @@ class MainWindow(QMainWindow):
 
     def _przelacz_mcp(self, wlacz):
         self._mcp_w_czacie = wlacz
-        self._odswiez_przycisk_mcp()
+        self._odswiez_dostep()
+        self._zapisz_dostep()
         model, _host = self._wybrany_model_czatu()
         if wlacz and model:
             self._sprawdz_narzedzia(model)
 
     def _odswiez_przycisk_mcp(self):
-        # WHAT: przycisk widać tylko z włączonym serwerem MCP; dymek mówi, z których serwerów są narzędzia.
-        if not hasattr(self, "btn_czat_mcp"):
-            return
-        serwery = [s["nazwa"] for s in serwery_mcp() if s["wlaczony"]]
-        self.btn_czat_mcp.setVisible(bool(serwery))
-        stan = _("włączone") if self._mcp_w_czacie else _("wyłączone")
-        self.btn_czat_mcp.setToolTip(
-            _("Narzędzia MCP: {stan}\nModel może używać narzędzi innych programów (serwery: {serwery}). "
-              "Wymaga modelu z tagiem \"narzędzia\". Serwery dodasz w Ustawieniach.").format(
-                stan=stan, serwery=", ".join(serwery) or "-"))
+        # WHY: dawna nazwa (przycisk z wtyczką) - wołana po zmianach w Ustawieniach
+        self._odswiez_dostep()
 
     def _czat_uwaga_workera(self, tekst):
         if self.sender() is self._czat_worker:
@@ -11824,20 +13883,12 @@ class MainWindow(QMainWindow):
 
     def _przelacz_szukanie_w_internecie(self, wlacz):
         self._szukaj_w_internecie = wlacz
-        self._odswiez_przycisk_internetu()
+        self._odswiez_dostep()
+        self._zapisz_dostep()
 
     def _odswiez_przycisk_internetu(self):
-        # WHAT: przycisk widać tylko przy wybranym źródle; dymek mówi, dokąd idą zapytania.
-        if not hasattr(self, "btn_czat_internet"):
-            return
-        zrodlo = wyszukiwanie_ustawienie("zrodlo", "wylaczone")
-        self.btn_czat_internet.setVisible(zrodlo != "wylaczone")
-        dokad = {"searxng": _("SearXNG na tym komputerze"), "searxng_adres": _("SearXNG pod innym adresem"),
-                 "ollama": _("Ollama (konto na ollama.com)")}.get(zrodlo, "")
-        stan = _("włączone") if self._szukaj_w_internecie else _("wyłączone")
-        self.btn_czat_internet.setToolTip(
-            _("Szukaj w internecie: {stan}\nModel ułoży zapytania, program przeczyta znalezione strony, a odpowiedź "
-              "poda źródła. Źródło wyników: {zrodlo} (zmienisz w Ustawieniach).").format(stan=stan, zrodlo=dokad))
+        # WHY: dawna nazwa (przycisk z globusem) - wołana po zmianie źródła wyszukiwania w Ustawieniach
+        self._odswiez_dostep()
 
     def _czat_ladowanie(self):
         if self.sender() is self._czat_worker and self._czat:
@@ -11878,6 +13929,7 @@ class MainWindow(QMainWindow):
             return
         self._czat_worker = None
         zwolnij_rozmowe(getattr(self, "_czat_zajeta", None), "okno")
+        self._odswiez_pamiec()   # WHY: "Podsumuj" działa dopiero po odpowiedzi; rozmiar AGENTS.md mógł się zmienić
         ostatnia = self._czat[-1] if self._czat else None
         if ostatnia is not None and ostatnia.get("trwa"):
             zakoncz_wiadomosc(ostatnia, sukces, wynik)
@@ -11936,20 +13988,244 @@ class MainWindow(QMainWindow):
         self.lbl_kontekst_rada.setVisible(bool(rada))
 
     def _statystyki_czatu(self, d):
-        # WHAT: karta "Ostatnia odpowiedź" - tokeny/s i czasy z ostatniej linii strumienia Ollamy.
+        # WHAT: linia "Ostatnia odpowiedź" - tokeny/s i czas z ostatniej linii strumienia Ollamy; reszta w dymku.
         gen, prompt = tokeny_na_sekunde(d)
         calosc = (d.get("total_duration") or 0) / 1e9
-        st = self._lbl_stat_czatu
-        # WHY: od 100 tok/s bez części dziesiętnej - "18382.4" nie mieściło się w wąskiej karcie,
-        #      a przy takich liczbach ułamek i tak nic nie mówi
+
+        # WHY: od 100 tok/s bez części dziesiętnej - przy takich liczbach ułamek i tak nic nie mówi
         def tok_s(n):
             return _("{n} tok/s").format(n=f"{n:.0f}" if n >= 100 else f"{n:.1f}") if n else "—"
-        st["generowanie"].setText(tok_s(gen))
-        st["prompt"].setText(tok_s(prompt))
-        st["tokeny"].setText(f"{d.get('prompt_eval_count', 0)} / {d.get('eval_count', 0)}")
-        st["calosc"].setText(f"{calosc:.1f} s")
-        _odmaluj_rodzica(*st.values())
+        self.lbl_stat_czatu.setText(_("Ostatnia odpowiedź: {gen} · {czas}").format(gen=tok_s(gen), czas=f"{calosc:.1f} s"))
+        self.lbl_stat_czatu.setToolTip("\n".join((
+            _("Generowanie: {wartosc}").format(wartosc=tok_s(gen)),
+            _("Przetwarzanie pytania: {wartosc}").format(wartosc=tok_s(prompt)),
+            _("Tokeny (pytanie + historia / odpowiedź): {wartosc}").format(
+                wartosc=f"{d.get('prompt_eval_count', 0)} / {d.get('eval_count', 0)}"),
+            _("Czas całkowity: {wartosc}").format(wartosc=f"{calosc:.1f} s"))))
+        _odmaluj_rodzica(self.lbl_stat_czatu)
         return opis_statystyk(d)
+
+    # --- drzewo plików katalogu roboczego (lewa kolumna ekranu Czat) -------------
+    def _karta_plikow(self):
+        # WHAT: karta "Pliki": ścieżka katalogu, "Zmień..." i tryb zapisu, drzewo (klik = podgląd po prawej).
+        # WHY:  przebudowa 1.5.0 zatwierdzona przez użytkownika - pliki projektu widać przy rozmowie; kropka
+        #       przy plikach zapisanych przez model w tej rozmowie (bursztynowa = zmieniony, zielona = nowy).
+        karta, uk = self._karta()
+        uk.setContentsMargins(14, 12, 10, 10)
+        uk.setSpacing(4)
+        gora = QHBoxLayout()
+        gora.setSpacing(8)
+        gora.addWidget(_etykieta(_("Pliki"), "h3"))
+        self.lbl_katalog = EtykietaSkracana("", tryb=Qt.TextElideMode.ElideLeft)
+        self.lbl_katalog.setObjectName("monoSmall")
+        gora.addWidget(self.lbl_katalog, 1)
+        odswiez = QPushButton()
+        odswiez.setObjectName("iconButton")
+        odswiez.setIcon(ikona("odswiez", PALETA.wyciszony, rozmiar=14, grubosc=2))
+        odswiez.setFixedSize(24, 24)
+        odswiez.setToolTip(_("Odśwież listę plików"))
+        odswiez.clicked.connect(lambda: self._odswiez_drzewo(True))
+        # WHY: "Zmień..." jako ikona w nagłówku - obok "Zapis: ..." dwa niebieskie linki zlewały się w jeden
+        #      (zgłoszenie użytkownika 2026-12-08)
+        self.btn_zmien_katalog = QPushButton()
+        self.btn_zmien_katalog.setObjectName("iconButton")
+        self.btn_zmien_katalog.setIcon(ikona("folder", PALETA.wyciszony, rozmiar=14, grubosc=2))
+        self.btn_zmien_katalog.setFixedSize(24, 24)
+        self.btn_zmien_katalog.setToolTip(_("Wybierz inny katalog roboczy"))
+        self.btn_zmien_katalog.clicked.connect(self._wybierz_katalog_roboczy)
+        gora.addWidget(self.btn_zmien_katalog)
+        gora.addWidget(odswiez)
+        uk.addLayout(gora)
+        # WHAT: "Zmień..." i tryb zapisu (wygrywa z domyślnym z Ustawień) - tylko z katalogiem
+        self.ramka_katalogu = QWidget()
+        self.ramka_katalogu.setObjectName("fileFolderBar")
+        rk = QHBoxLayout(self.ramka_katalogu)
+        rk.setContentsMargins(0, 0, 0, 2)
+        rk.setSpacing(12)
+        self.btn_katalog_zapis = QPushButton()
+        self.btn_katalog_zapis.setObjectName("link")
+        self.btn_katalog_zapis.clicked.connect(self._menu_zapisu_katalogu)
+        rk.addWidget(self.btn_katalog_zapis)
+        rk.addStretch(1)
+        uk.addWidget(self.ramka_katalogu)
+        self.drzewo_plikow = QTreeWidget()
+        self.drzewo_plikow.setObjectName("fileTree")
+        self.drzewo_plikow.setHeaderHidden(True)
+        self.drzewo_plikow.setIndentation(14)
+        self.drzewo_plikow.setUniformRowHeights(True)
+        # WHY: ClickFocus - po kliknięciu działają F2 (zmień nazwę) i Delete (usuń), jak na liście rozmów
+        self.drzewo_plikow.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.drzewo_plikow.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.drzewo_plikow.itemClicked.connect(self._klik_w_drzewie)
+        # WHAT: prawy klik: Otwórz / Zmień nazwę / Usuń (prośba użytkownika 2026-12-08)
+        self.drzewo_plikow.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.drzewo_plikow.customContextMenuRequested.connect(self._menu_drzewa)
+        for klawisz, slot in ((QKeySequence(Qt.Key.Key_F2), self._zmien_nazwe_w_drzewie),
+                              (QKeySequence(QKeySequence.StandardKey.Delete), self._usun_w_drzewie)):
+            skrot = QShortcut(klawisz, self.drzewo_plikow)
+            skrot.setContext(Qt.ShortcutContext.WidgetShortcut)
+            skrot.activated.connect(slot)
+        self.drzewo_plikow.itemExpanded.connect(
+            lambda e: self._rozwiniete_katalogi.add(e.data(0, Qt.ItemDataRole.UserRole)))
+        self.drzewo_plikow.itemCollapsed.connect(
+            lambda e: self._rozwiniete_katalogi.discard(e.data(0, Qt.ItemDataRole.UserRole)))
+        uk.addWidget(self.drzewo_plikow, 1)
+        # WHAT: bez katalogu - krótka podpowiedź i przycisk wyboru
+        self.ramka_bez_katalogu = QWidget()
+        self.ramka_bez_katalogu.setObjectName("fileFolderBar")
+        bk = QVBoxLayout(self.ramka_bez_katalogu)
+        bk.setContentsMargins(0, 6, 4, 0)
+        bk.setSpacing(8)
+        opis = _etykieta(_("Wybierz katalog roboczy - zobaczysz tu pliki projektu, a model będzie mógł na nich "
+                           "pracować."), "muted")
+        opis.setWordWrap(True)
+        bk.addWidget(opis)
+        bk.addWidget(self._przycisk(_("Wybierz katalog..."), "folder", slot=self._wybierz_katalog_roboczy),
+                     0, Qt.AlignmentFlag.AlignLeft)
+        bk.addStretch(1)
+        uk.addWidget(self.ramka_bez_katalogu, 1)
+        # WHAT: co 3 s - czy w katalogu przybyło albo ubyło plików (np. po poleceniu w konsoli)
+        self._zegar_drzewa = QTimer(self)
+        self._zegar_drzewa.setInterval(3000)
+        self._zegar_drzewa.timeout.connect(self._sprawdz_drzewo)
+        self._zegar_drzewa.start()
+        return karta
+
+    def _sprawdz_drzewo(self):
+        if self._strona == "czat" and self.isVisible() and self._katalog_roboczy:
+            self._odswiez_drzewo()
+
+    def _odswiez_drzewo(self, wymus=False):
+        # WHAT: drzewo plików od nowa - tylko gdy zmieniła się lista plików albo znaczniki (wymus = zawsze).
+        if not hasattr(self, "drzewo_plikow"):
+            return
+        katalog = self._katalog_roboczy
+        if not katalog:
+            self.drzewo_plikow.clear()
+            self._sygnatura_drzewa = None
+            return
+        wpisy = lista_plikow_drzewa(katalog)
+        zmienione = pliki_zmienione_w_rozmowie(self._czat)
+        sygnatura = (katalog, tuple(wpisy), tuple(sorted(zmienione.items())))
+        if sygnatura == self._sygnatura_drzewa and not wymus:
+            return
+        self._sygnatura_drzewa = sygnatura
+        pozycja = self.drzewo_plikow.verticalScrollBar().value()
+        self.drzewo_plikow.clear()
+        elementy = {}
+        ikona_katalogu = ikona("folder", PALETA.wyciszony, rozmiar=15, grubosc=1.8)
+        ikona_pliku = ikona("plik", PALETA.wyciszony, rozmiar=15, grubosc=1.8)
+        ikona_pamieci = ikona("plik", PALETA.uwaga, rozmiar=15, grubosc=1.8)  # WHY: AGENTS.md - kolor dostępu
+        for sciezka, jest_katalog in wpisy:
+            rodzic = elementy.get(os.path.dirname(sciezka))
+            element = QTreeWidgetItem(rodzic if rodzic is not None else self.drzewo_plikow, [os.path.basename(sciezka)])
+            element.setData(0, Qt.ItemDataRole.UserRole, sciezka)
+            element.setData(0, Qt.ItemDataRole.UserRole + 1, jest_katalog)
+            element.setIcon(0, ikona_katalogu if jest_katalog else
+                            ikona_pamieci if to_plik_pamieci(sciezka) else ikona_pliku)
+            if to_plik_pamieci(sciezka) and not zmienione.get(sciezka):
+                element.setToolTip(0, _("pamięć projektu - model czyta ten plik przy każdej odpowiedzi"))
+            stan = zmienione.get(sciezka)
+            if stan:
+                element.setText(0, os.path.basename(sciezka) + "  ●")
+                element.setForeground(0, QBrush(PALETA.ok if stan == "nowy" else PALETA.uwaga))
+                element.setToolTip(0, _("nowy - utworzony w tej rozmowie") if stan == "nowy"
+                                   else _("zmieniony w tej rozmowie"))
+            elementy[sciezka] = element
+        for sciezka in list(self._rozwiniete_katalogi):
+            if sciezka in elementy:
+                elementy[sciezka].setExpanded(True)
+        podglad = (self._podglad or {}).get("sciezka")
+        if podglad in elementy:
+            self.drzewo_plikow.setCurrentItem(elementy[podglad])
+        self.drzewo_plikow.verticalScrollBar().setValue(pozycja)
+
+    def _zaznaczony_w_drzewie(self):
+        # WHAT: (ścieżka względna, czy folder) zaznaczonej pozycji drzewa albo None.
+        element = self.drzewo_plikow.currentItem()
+        if element is None or not self._katalog_roboczy:
+            return None
+        return element.data(0, Qt.ItemDataRole.UserRole), bool(element.data(0, Qt.ItemDataRole.UserRole + 1))
+
+    def _menu_drzewa(self, punkt):
+        element = self.drzewo_plikow.itemAt(punkt)
+        if element is None:
+            return
+        self.drzewo_plikow.setCurrentItem(element)
+        sciezka = element.data(0, Qt.ItemDataRole.UserRole)
+        menu = QMenu(self)
+        if not element.data(0, Qt.ItemDataRole.UserRole + 1):
+            menu.addAction(_("Otwórz"), lambda: self._otworz_podglad(sciezka))
+        menu.addAction(_("Zmień nazwę...") + "\tF2", self._zmien_nazwe_w_drzewie)
+        menu.addAction(_("Usuń...") + "\tDelete", self._usun_w_drzewie)
+        menu.exec(self.drzewo_plikow.viewport().mapToGlobal(punkt))
+
+    def _zmien_nazwe_w_drzewie(self):
+        zaznaczony = self._zaznaczony_w_drzewie()
+        if zaznaczony is None:
+            return
+        sciezka, _folder = zaznaczony
+        stara = os.path.basename(sciezka)
+        nowa, ok = QInputDialog.getText(self, _("Zmień nazwę"), _("Nowa nazwa:"), text=stara)
+        if not ok or nowa.strip() == stara:
+            return
+        try:
+            nowa_sciezka = zmien_nazwe_w_katalogu(self._katalog_roboczy, sciezka, nowa)
+        except (OSError, ValueError) as e:
+            self._uwaga_czatu(_("Nie udało się zmienić nazwy: {blad}").format(blad=e), "warn")
+            return
+        self._po_zmianie_sciezki(sciezka, nowa_sciezka)
+        self.wpis_log(_("Zmieniono nazwę: {stara} -> {nowa}").format(stara=sciezka, nowa=nowa_sciezka))
+        self._odswiez_drzewo(wymus=True)
+        self._odswiez_pamiec()
+
+    def _po_zmianie_sciezki(self, stara, nowa):
+        # WHAT: otwarty podgląd i rozwinięte foldery idą za nową nazwą (plik albo coś wewnątrz folderu).
+        def przenies(sciezka):
+            if sciezka == stara or sciezka.startswith(stara + "/"):
+                return nowa + sciezka[len(stara):]
+            return None
+        self._rozwiniete_katalogi = {przenies(k) or k for k in self._rozwiniete_katalogi}
+        p = self._podglad
+        nowa_podgladu = przenies(p["sciezka"]) if p else None
+        if nowa_podgladu:
+            stary_plik = p["plik"]
+            _k, plik = _sciezka_w_katalogu(self._katalog_roboczy, nowa_podgladu)
+            p["sciezka"], p["plik"] = nowa_podgladu, str(plik)
+            if stary_plik in self._przed_zmianami:   # WHY: widok "Zmiany" dalej ma z czym porównać
+                self._przed_zmianami[str(plik)] = self._przed_zmianami.pop(stary_plik)
+            self.lbl_podglad.setText(nowa_podgladu)
+
+    def _usun_w_drzewie(self):
+        zaznaczony = self._zaznaczony_w_drzewie()
+        if zaznaczony is None:
+            return
+        sciezka, folder = zaznaczony
+        pytanie = (_("Przenieść folder {sciezka} razem z zawartością do kosza?") if folder
+                   else _("Przenieść plik {sciezka} do kosza?")).format(sciezka=sciezka)
+        if QMessageBox.question(self, _("Usuń"), pytanie + "\n\n" + _("Odzyskasz go z kosza systemu.")) \
+                != QMessageBox.StandardButton.Yes:
+            return
+        p = self._podglad
+        if p and (p["sciezka"] == sciezka or p["sciezka"].startswith(sciezka + "/")):
+            # WHY: pliku już nie będzie - niezapisane poprawki i tak nie miałyby dokąd trafić
+            self.widok_podgladu_kod.document().setModified(False)
+            self._zamknij_podglad(z_anulowaniem=False)
+        try:
+            usun_do_kosza(self._katalog_roboczy, sciezka)
+        except (OSError, ValueError) as e:
+            self._uwaga_czatu(_("Nie udało się usunąć: {blad}").format(blad=e), "warn")
+            return
+        self.wpis_log(_("Przeniesiono do kosza: {sciezka}").format(sciezka=sciezka))
+        self._odswiez_drzewo(wymus=True)
+        self._odswiez_pamiec()
+
+    def _klik_w_drzewie(self, element):
+        # WHAT: folder - rozwiń / zwiń; plik - podgląd po prawej (Kod / Zmiany / Strona).
+        if element.data(0, Qt.ItemDataRole.UserRole + 1):
+            element.setExpanded(not element.isExpanded())
+        else:
+            self._otworz_podglad(element.data(0, Qt.ItemDataRole.UserRole))
 
 
     def _wiersz_przelacznika(self, uk, tytul, opis, slot):
@@ -12419,7 +14695,8 @@ class MainWindow(QMainWindow):
         teksty.setSpacing(2)
         teksty.addWidget(QLabel(_("Zapis w katalogu roboczym")))
         opis = _etykieta(_("jak model ma zapisywać pliki w nowych katalogach. Dla konkretnego projektu zmienisz "
-                           "to na pasku katalogu w czacie (\"Zapis: ...\") - tamten wybór wygrywa."), "muted")
+                           "to w czacie, w karcie \"Pliki\" (\"Zapis: ...\") - tamten wybór "
+                           "wygrywa."), "muted")
         opis.setWordWrap(True)
         teksty.addWidget(opis)
         h.addLayout(teksty, 1)
@@ -12431,6 +14708,8 @@ class MainWindow(QMainWindow):
         self.combo_zapis_domyslny.currentIndexChanged.connect(self._zmiana_zapisu_domyslnego)
         h.addWidget(self.combo_zapis_domyslny, 0, Qt.AlignmentFlag.AlignTop)
         uk.addWidget(wiersz)
+        # WHY: reguły konsoli obok zapisu w katalogu - jedno i drugie to uprawnienia modelu w projekcie
+        self._sekcja_konsoli(uk)
         # WHY: wyszukiwanie w internecie to też ustawienie czatu - jedna karta (prośba użytkownika)
         self._sekcja_wyszukiwania(uk)
         # WHY: serwery MCP to narzędzia czatu - w tej samej karcie (plan: Ustawienia -> Czat -> Serwery MCP)
@@ -12973,13 +15252,82 @@ class MainWindow(QMainWindow):
         self.lbl_www_qr.setVisible(bool(qr) and self.kod_qr_www.isVisible())
 
     # --- Serwery MCP ---------------------------------------------------------------
+    def _sekcja_konsoli(self, uk):
+        # WHAT: część karty "Czat" - reguły konsoli: polecenia bez pytania i zawsze zablokowane.
+        # WHY:  prośba użytkownika 2026-12-08 - bezpieczne polecenia bez okna zgody, a lista rośnie też
+        #       z okna zgody ("Zawsze pozwalaj" / "Blokuj"); jedna reguła w linii, pasuje początek polecenia.
+        naglowek = _etykieta(_("Konsola"), "h3")
+        naglowek.setContentsMargins(0, 18, 0, 0)
+        uk.addWidget(naglowek)
+        wstep = _etykieta(_("Polecenia, które model uruchamia w katalogu roboczym (przełącznik \"Konsola\" w czacie) - "
+                            "zawsze w piaskownicy. O każde inne polecenie program pyta. Jedna reguła w linii; pasuje "
+                            "początek polecenia, np. \"npm test\" pasuje też do \"npm test -- --watch\"."), "muted")
+        wstep.setWordWrap(True)
+        wstep.setContentsMargins(0, 6, 0, 8)
+        uk.addWidget(wstep)
+        powod = konsola_niedostepna()
+        if powod:
+            uwaga = _etykieta(powod, "muted")
+            uwaga.setProperty("state", "warn")
+            uwaga.setWordWrap(True)
+            uk.addWidget(uwaga)
+        rzad = QHBoxLayout()
+        rzad.setSpacing(14)
+        self._pola_regul_konsoli = {}
+        for rodzaj, tytul, opis in (
+                ("bez_pytania", _("Bez pytania"),
+                 _("Tylko proste polecenia - z ; | & > < albo $(...) program zawsze pyta.")),
+                ("zablokowane", _("Zawsze zablokowane"),
+                 _("Model dostaje odmowę bez pytania. To wygoda, nie zabezpieczenie - zabezpieczeniem jest "
+                   "piaskownica."))):
+            kolumna = QVBoxLayout()
+            kolumna.setSpacing(4)
+            kolumna.addWidget(QLabel(tytul))
+            pole = QPlainTextEdit()
+            pole.setObjectName("monoField")
+            pole.setFixedHeight(130)
+            pole.setPlaceholderText("git push\nsudo" if rodzaj == "zablokowane" else "npm test")
+            pole.textChanged.connect(lambda r=rodzaj: self._zmiana_regul_konsoli(r))
+            kolumna.addWidget(pole)
+            notka = _etykieta(opis, "muted")
+            notka.setObjectName("smallNote")
+            notka.setWordWrap(True)
+            kolumna.addWidget(notka)
+            if rodzaj == "bez_pytania":
+                domyslne = QPushButton(_("Przywróć domyślne"))
+                domyslne.setObjectName("link")
+                domyslne.clicked.connect(self._domyslne_reguly_konsoli)
+                kolumna.addWidget(domyslne, 0, Qt.AlignmentFlag.AlignLeft)
+            kolumna.addStretch(1)
+            rzad.addLayout(kolumna, 1)
+            self._pola_regul_konsoli[rodzaj] = pole
+        uk.addLayout(rzad)
+        self._pokaz_reguly_konsoli()
+
+    def _pokaz_reguly_konsoli(self):
+        # WHY: blockSignals - wpisanie z programu nie może wracać jako zmiana użytkownika
+        for rodzaj, pole in getattr(self, "_pola_regul_konsoli", {}).items():
+            tekst = "\n".join(reguly_konsoli(rodzaj))
+            if pole.toPlainText().strip() != tekst:
+                pole.blockSignals(True)
+                pole.setPlainText(tekst)
+                pole.blockSignals(False)
+
+    def _zmiana_regul_konsoli(self, rodzaj):
+        zapisz_reguly_konsoli(rodzaj, self._pola_regul_konsoli[rodzaj].toPlainText().splitlines())
+
+    def _domyslne_reguly_konsoli(self):
+        _ustawienia().remove("konsola/bez_pytania")
+        self._pokaz_reguly_konsoli()
+        self.wpis_log(_("Konsola: przywrócono domyślne polecenia bez pytania."))
+
     def _sekcja_mcp(self, uk):
         # WHAT: część karty "Czat" - serwery MCP (lista, dodawanie, sprawdzanie) i zgody na ich narzędzia.
         naglowek = _etykieta(_("Serwery MCP"), "h3")
         naglowek.setContentsMargins(0, 18, 0, 0)
         uk.addWidget(naglowek)
         wstep = _etykieta(_("Narzędzia innych programów dla modelu w czacie - np. ArchFlow rysuje diagramy. "
-                            "Model używa ich po włączeniu przycisku z wtyczką w czacie i tylko wtedy, gdy ma "
+                            "Model używa ich po włączeniu przełącznika \"Serwery MCP\" w czacie i tylko wtedy, gdy ma "
                             "tag \"narzędzia\". Możesz dodać dowolny serwer MCP: pod adresem HTTP albo jako "
                             "polecenie uruchamiane na tym komputerze."), "muted")
         wstep.setWordWrap(True)
@@ -13453,6 +15801,9 @@ class MainWindow(QMainWindow):
                     _("Program działa dalej w zasobniku. Zamkniesz go przez \"Zakończ\" w menu ikony."),
                     _ikona_programu(), 8000)
             return
+        if not self._czy_porzucic_edycje():
+            zdarzenie.ignore()  # WHY: niezapisany plik w edytorze - "Anuluj" zostawia program otwarty
+            return
         zdarzenie.accept()
 
     def przelacz_zasobnik(self, wlacz):
@@ -13553,6 +15904,28 @@ def _ikona_programu():
 _KATALOG_CZCIONEK = Path(__file__).resolve().parent / "fonts"
 
 
+def _uchwyt_rozmiaru(app):
+    # WHAT: widoczny uchwyt w rogu okien (okno wyboru pliku Qt, pasek stanu) - jasne ukośne kreski.
+    # WHY:  QSS rysuje obrazek tylko z pliku, a reguła QWidget z tłem wyłącza zwykłe rysowanie uchwytu
+    #       (był ciemny kwadracik albo nic - zgłoszenie użytkownika). Plik robimy przy starcie z
+    #       koloru PALETA.wyciszony (kolory dalej tylko w theme.qss); "@2x" = ostry na HiDPI.
+    katalog = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / NAZWA_PROGRAMU
+    try:
+        katalog.mkdir(parents=True, exist_ok=True)
+        duza = _pixmapa_svg("uchwyt", PALETA.wyciszony, 16, 1.8)
+        duza.setDevicePixelRatio(1)
+        duza.save(str(katalog / "uchwyt@2x.png"))
+        duza.scaled(16, 16, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation).save(str(katalog / "uchwyt.png"))
+    except OSError:
+        return
+    sciezka = (katalog / "uchwyt.png").as_posix().replace('"', '\\"')
+    app.setStyleSheet(app.styleSheet() + f'\nQSizeGrip {{ image: url("{sciezka}"); width: 16px; height: 16px; }}\n')
+
+
+_STYL_IKON = None   # WHY: trzymamy odwołanie - styl ustawiony w Qt nie może zniknąć z Pythona
+
+
 def _wczytaj_motyw(app):
     # WHAT: czcionki z fonts/ (Inter, JetBrains Mono) i arkusz stylów theme.qss.
     # WHY:  czcionki dołączone do programu wyglądają tak samo na każdym
@@ -13566,6 +15939,13 @@ def _wczytaj_motyw(app):
     except OSError:
         pass
     PALETA = Paleta()
+    _uchwyt_rozmiaru(app)
+    # WHY: tylko bez integracji z pulpitem (pusty motyw ikon = PyQt z pip, AppImage) - z systemowym
+    #      PyQt w KDE są natywne okna KDE i ikony motywu, tam nic nie podmieniamy
+    if not QIcon.themeName() and not isinstance(app.style(), StylIkonQt):
+        global _STYL_IKON
+        _STYL_IKON = StylIkonQt(app.style().name())
+        app.setStyle(_STYL_IKON)
 
 
 def _wersja_krotka(tekst):

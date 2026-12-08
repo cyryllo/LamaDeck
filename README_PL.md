@@ -13,10 +13,10 @@ wszystko działa lokalnie, w Twoim LAN.
 > z Ollamą. Aktualizacja ze starej nazwy zachowuje ustawienia i rozmowy — program sam je
 > przenosi przy pierwszym uruchomieniu.
 
-> **Status: 1.4 — stabilna.** Używam jej na co dzień na własnym sprzęcie. Nowość w 1.4: Open WebUI
-> nie jest już częścią programu — wbudowany czat (w oknie i w przeglądarce) robi wszystko, do czego
-> był potrzebny. Masz go ze starszej wersji? W Ustawieniach jest przycisk **Odinstaluj**, najpierw
-> z kopią zapasową — patrz [Plan](#plan).
+> **Status: 1.5 — stabilna.** Używam jej na co dzień na własnym sprzęcie. Nowość w 1.5: **konsola
+> dla modelu** — w katalogu roboczym czatu uruchamia polecenia (testy, budowanie, `git status`)
+> i poprawia kod na podstawie wyniku, w piaskownicy i dopiero po Twojej zgodzie na każde polecenie.
+> Ikony czatu zamieniły się w przełączniki w panelu „Dostęp w tej rozmowie” — patrz [Plan](#plan).
 > [Zgłoszenia błędów i uwagi](../../issues) są mile widziane. Strona projektu: https://cyryllo.github.io/LamaDeck/pl/
 
 **Pierwszy raz? [Instrukcja](docs/PRZEWODNIK.md) pokazuje każdy ekran na zrzutach — co robi każda
@@ -33,6 +33,9 @@ funkcja i jak ją włączyć** (także na [stronie projektu](https://cyryllo.git
   `install.sh` proponuje jego instalację przez `apt`, jeśli go brakuje
 - Ollama (jeśli jej nie masz, aplikacja sama ją zainstaluje jednym przyciskiem)
 - Opcjonalnie: **uv** (do instalacji LiteLLM i SearXNG — aplikacja doinstaluje je sama w razie potrzeby)
+- Opcjonalnie: **bubblewrap** (`bwrap`) dla **Konsoli** w czacie — piaskownica, w której działają
+  polecenia modelu; bez niego konsola jest po prostu wyłączona. Debian/Ubuntu: `bubblewrap` (pakiet
+  `.deb` dociąga go sam, `install.sh` go zaproponuje, AppImage korzysta z systemowego)
 - Opcjonalnie: moduł **QtPdf** do załączników PDF w czacie — jest w PyQt6 z pip; w Debianie to
   `python3-pyqt6.qtpdf` (`install.sh` zaproponuje instalację, pakiet `.deb` dociąga go sam)
 - Opcjonalnie: moduł **QtWebEngine** (ok. 100 MB) do widoku "Strona" w podglądzie plików w czacie —
@@ -197,23 +200,47 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   poza Ollamą nie jest potrzebne, nic nie jest zapisywane na dysku. Model embeddingów wybierasz
   w Ustawieniach (karta „Czat”); gdy żadnego nie ma, przycisk pobiera zalecany, wielojęzyczny
   `nomic-embed-text-v2-moe`
-- **Wyszukiwanie w internecie ze źródłami**: włączasz je przyciskiem z globusem obok spinacza
-  (widać go, gdy w Ustawieniach wybrano źródło wyników). Model pisze 1–3 zapytania, program
+- **Dostęp w tej rozmowie**: przełączniki w lewej kolumnie — **Internet**, **Katalog roboczy**,
+  **Konsola**, **Serwery MCP** — decydują, co model może poza samą rozmową. Zapisują się z rozmową;
+  nowa rozmowa zaczyna ze wszystkim wyłączonym. **Nowy projekt...** od razu zakłada
+  nazwaną rozmowę z katalogiem i dostępem; projekty mają na liście rozmów ikonę folderu
+- **Pamięć projektu** (1.5): krótki `AGENTS.md` w katalogu roboczym — ustalenia, struktura, do zrobienia,
+  historia. LamaDeck daje go modelowi przy każdej odpowiedzi, więc nowa rozmowa zaczyna tam, gdzie
+  skończyła poprzednia; model sam go uzupełnia, a **Podsumuj** pisze nową wersję z rozmowy do
+  zatwierdzenia
+- **Wyszukiwanie w internecie ze źródłami**: włączasz je przełącznikiem **Internet** (gdy
+  w Ustawieniach wybrano źródło wyników) — a model szuka **tylko wtedy, gdy pytanie tego wymaga**:
+  model z tagiem *narzędzia* decyduje sam (narzędzie `web_search`), inne najpierw mówią, czy trzeba
+  szukać. Wtedy pisze 1–3 zapytania, program
   wyszukuje, czyta do 5 stron, wybiera fragmenty pasujące do pytania (modelem embeddingów),
   a odpowiedź podaje je jako [1], [2]… z klikalnymi źródłami pod spodem. Działa z każdym modelem,
   bez wywoływania narzędzi. Wyniki z **SearXNG** — instalowanego jednym kliknięciem na tym
   komputerze, bez konta — z własnego serwera SearXNG albo z wyszukiwarki Ollamy (darmowe konto na
   ollama.com). Domyślnie wyłączone: zapytania wychodzą do internetu tylko, gdy je włączysz
-- **Katalog roboczy**: przycisk z folderem pozwala modelowi przeglądać, czytać i przeszukiwać pliki
-  wybranego katalogu oraz je zmieniać — każdy zapis pokazuje podgląd zmian i wymaga Twojej zgody
-  (raz, na sesję albo zawsze dla tego katalogu). Model nie wyjdzie poza katalog, nie usuwa plików
-  i nie uruchamia poleceń. Potrzebny model z tagiem *narzędzia* (qwen3, gemma4…)
+- **Katalog roboczy**: model przegląda, czyta i przeszukuje pliki wybranego katalogu oraz je
+  zmienia — każdy zapis pokazuje podgląd zmian i wymaga Twojej zgody (raz, na sesję albo zawsze dla
+  tego katalogu). Model nie wyjdzie poza katalog i nie usuwa plików. Potrzebny model z tagiem
+  *narzędzia* (qwen3, gemma4…). Karta **Pliki** obok rozmowy pokazuje katalog jako drzewo (pliki
+  zapisane przez model w tej rozmowie mają kropkę); klik otwiera **podgląd** obok rozmowy — kod
+  z numerami linii, zmiany, samą stronę, zdjęcie albo sformatowany plik Markdown (z klikalnymi
+  polami wyboru) — który odświeża się sam. Widok kodu to też edytor:
+  popraw coś sam i **Zapisz** (Ctrl+S)
+- **Konsola** (1.5): w katalogu roboczym model uruchamia polecenia — testy, budowanie,
+  `git status`, skrypt — i poprawia kod na podstawie wyniku. **Każde polecenie wymaga Twojej zgody**
+  (chyba że jest na Twojej liście poleceń bez pytania — niżej; ostrzeżenie, gdy katalog nie jest
+  w gicie).
+  Polecenia działają w **piaskownicy bubblewrap**: zapisać można tylko w katalogu roboczym, reszta
+  katalogu domowego (klucze SSH, hasła, inne projekty) i sesja pulpitu są poza zasięgiem, sieć tylko
+  z przełącznikiem Internet, limit 2 minuty, **Zatrzymaj** je przerywa. Każde polecenie widać jako
+  krok w odpowiedzi z linkiem **pokaż wynik** — blokiem kodu rozwijanym wprost w rozmowie. Polecenia tylko do czytania (`ls`, `git status`,
+  `git diff`…) idą bez pytania, a w *Ustawieniach → Czat → Konsola* trzymasz własne listy poleceń bez
+  pytania i zawsze zablokowanych — okienko zgody je uzupełnia (**Zawsze pozwalaj** / **Blokuj**)
 - **Linki w pytaniu**: wklejasz link, a program sam pobiera stronę — wprost z Twojego komputera,
   bez konta — i dołącza jej tekst do pytania (link do PDF też działa; długie strony idą przez
   wyszukiwanie fragmentów). Strony, które wczytują się dopiero w JavaScripcie, program zgłasza
 - **Rozmowy zapisują się automatycznie** po każdej odpowiedzi, każda jako plik JSON
   w `~/.local/share/LamaDeck/czaty/` — tylko na Twoim komputerze, bez wpływu aktualizacji
-  i dezinstalacji. Lista po lewej pozwala je otwierać, przeszukiwać (tytuły i treść), nazywać
+  i dezinstalacji. Lista w pasku bocznym, pod *Czat*, pozwala je otwierać, przeszukiwać (tytuły i treść), nazywać
   po swojemu, eksportować do Markdown (`.md`) i usuwać;
   zdjęcia też się zapisują, a duże pliki trzeba dołączyć ponownie, żeby dalej w nich szukać
 - Otwiera się też wprost z okienka zasobnika („Otwórz czat”)
@@ -224,7 +251,8 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
 - Ten sam czat w przeglądarce — te same modele i te same zapisane rozmowy — pod adresem
   `http://localhost:11500`; zaczynasz przy komputerze, kończysz na telefonie. Odpowiedź pisana na
   bieżąco, wyszukiwanie w internecie, linki, załączniki (spinacz, przeciągnięcie, wklejony zrzut),
-  katalog roboczy z okienkiem zgody, zapisane pliki i podgląd pliku
+  katalog roboczy i konsola z okienkami zgody (przełączniki „Dostęp w tej rozmowie” są w panelu
+  bocznym — na telefonie w menu), zapisane pliki i podgląd pliku
 - *Ustawienia → Czat w przeglądarce*: włączenie, port, dostęp z sieci domowej, adres i **kod QR**
   dla telefonu. **Otwórz w przeglądarce** na ekranie Czat otwiera bieżącą rozmowę
 - Domyślnie wyłączony i tylko na tym komputerze; sieć domowa wymaga hasła (zapisany tylko jego
@@ -245,7 +273,7 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   uruchamiane na tym komputerze (np. `npx -y …`); **Sprawdź połączenie** pokazuje liczbę narzędzi
 - HTTPS: certyfikaty zaufane w systemie działają od razu (także w AppImage); dla serwera z własnym
   certyfikatem wskaż jego plik w polu **Certyfikat (CA)**
-- Przycisk z wtyczką w czacie włącza narzędzia; każde użycie widać w odpowiedzi. Pyta przed
+- Przełącznik **Serwery MCP** w czacie włącza narzędzia; każde użycie widać w odpowiedzi. Pyta przed
   narzędziami, które usuwają (albo przed każdym, które coś zmienia — do wyboru); narzędzia tylko do
   odczytu nigdy nie pytają. Działa w oknie i w czacie w przeglądarce
 - Bez nowych zależności: klient MCP używa `requests` i biblioteki standardowej
@@ -314,10 +342,11 @@ i JetBrains Mono są dołączone do programu, więc wygląda tak samo na każdym
   odpowiedzi
 - [x] **1.4** — Open WebUI usunięty: zastępuje go wbudowany czat; kto go ma, dostaje przycisk
   „Odinstaluj” z kopią zapasową
+- [x] **1.5** — konsola dla modelu: polecenia w katalogu roboczym, w piaskownicy, każde za zgodą;
+  panel „Dostęp w tej rozmowie” zamiast ikon; „Nowy projekt...”
 
-**Dalej — 1.5:** konsola dla modelu — uruchamia polecenia (testy, budowanie, `git status`)
-w katalogu roboczym czatu, w piaskownicy i dopiero po Twojej zgodzie na każde. Pomysły i życzenia
-mile widziane w [zgłoszeniach](../../issues).
+**Dalej:** dopracowanie po codziennym używaniu. Pomysły i życzenia mile widziane
+w [zgłoszeniach](../../issues).
 
 ## Uwagi
 

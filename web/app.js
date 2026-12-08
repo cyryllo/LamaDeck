@@ -35,15 +35,14 @@ const IKONY = {
   kopiuj: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   odswiez: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   edytuj: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
-  swiat: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   pobierz: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   spinacz: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
-  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   zamknij: '<path d="M6 6l12 12M18 6L6 18"/>',
-  wtyczka: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
   otworz: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  projekt: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
+  czat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
 };
 
 function ikona(nazwa) {
@@ -76,8 +75,16 @@ const S = {
   rozmowy: [],
   rozmowa: null,       // otwarta rozmowa z /api/rozmowa; null = nowa
   zrodlo: null,        // EventSource pisanej odpowiedzi
-  szukaj: false,       // przycisk z globusem
-  mcp: false,          // przycisk z wtyczką - narzędzia z serwerów MCP
+  szukaj: false,       // przełącznik "Internet" - wyszukiwanie i sieć dla poleceń w konsoli
+  mcp: false,          // przełącznik "Serwery MCP" - narzędzia innych programów
+  konsola: false,      // przełącznik "Konsola" - polecenia w katalogu roboczym (od 1.5.0)
+  pamiec: true,        // przełącznik "Pamięć projektu" (AGENTS.md) - domyślnie wł. przy katalogu, jak w programie
+  podsumowuje: false,  // "Podsumuj" czeka na model
+  wyniki: {},          // wyjście poleceń pobrane z /api/wynik: "wiadomość,krok" -> tekst
+  otwarteWyniki: new Set(),  // rozwinięte wyniki - zostają rozwinięte przy odświeżaniu odpowiedzi
+  pliki: [],           // drzewo plików katalogu roboczego (/api/pliki): [{s: ścieżka, k: czy katalog}]
+  plikiKatalog: null,  // katalog, którego pliki są wczytane
+  rozwiniete: new Set(),  // rozwinięte foldery drzewa
   szukane: "",
   kody: [],            // treść bloków kodu pod przyciskami "kopiuj"
   katalogi: [],        // katalogi robocze wybrane kiedyś w programie (/api/katalogi)
@@ -230,7 +237,9 @@ function zbudujUklad() {
     });
     stopka.append(wyloguj);
   }
-  pasek.append(marka, nowa, E.szukaj, E.lista, stopka);
+  E.dostep = zbudujDostep();
+  E.pliki = zbudujPliki();
+  pasek.append(marka, nowa, E.dostep, E.pliki, E.szukaj, E.lista, stopka);
 
   // --- rozmowa ---
   const glowna = el("main", "glowna");
@@ -269,8 +278,6 @@ function zbudujUklad() {
 
   E.chipy = el("div", "chipy");
   E.chipy.hidden = true;
-  E.ramkaKatalogu = el("div", "ramka-katalogu");
-  E.ramkaKatalogu.hidden = true;
   const pole = el("form", "pole");
   E.plik = el("input");
   E.plik.type = "file";
@@ -279,26 +286,6 @@ function zbudujUklad() {
   E.plik.addEventListener("change", () => { dodajPliki(E.plik.files); E.plik.value = ""; });
   E.zalacz = przyciskIkona("spinacz", _("Dołącz zdjęcie, dokument (PDF, Word, Excel, PowerPoint, LibreOffice, EPUB) albo plik tekstowy (kod, .txt, .md, .csv...). Możesz też przeciągnąć plik do okna albo wkleić zrzut ekranu (Ctrl+V)."), "przycisk ikona");
   E.zalacz.addEventListener("click", () => E.plik.click());
-  E.katalogPrzycisk = przyciskIkona("folder", _("Katalog roboczy: model może przeglądać i czytać pliki w wybranym folderze, a zapisywać je tylko po Twojej zgodzie. Wymaga modelu z tagiem \"narzędzia\"."), "przycisk ikona");
-  E.katalogPrzycisk.addEventListener("click", () => menuKatalogow(E.katalogPrzycisk));
-  E.internet = przyciskIkona("swiat", "", "przycisk ikona");
-  E.internet.hidden = !S.stan.szukanie;
-  // WHAT: narzędzia MCP (np. ArchFlow) - przycisk tylko, gdy w programie jest włączony serwer MCP
-  E.mcp = przyciskIkona("wtyczka", "", "przycisk ikona");
-  E.mcp.hidden = !(S.stan.mcp && S.stan.mcp.length);
-  E.mcp.addEventListener("click", () => {
-    S.mcp = !S.mcp;
-    pokazPrzyciskMcp();
-    const m = wybranyModel();
-    if (S.mcp && m && !m.narzedzia) {
-      uwaga(_f("{model} nie umie korzystać z narzędzi - do narzędzi MCP wybierz model z tagiem \"narzędzia\" (np. qwen3, gemma4) albo wyłącz narzędzia MCP.",
-        { model: m.krotka }), "warn");
-    }
-  });
-  E.internet.addEventListener("click", () => {
-    S.szukaj = !S.szukaj;
-    pokazPrzyciskInternetu();
-  });
   E.pytanie = el("textarea");
   E.pytanie.rows = 1;
   E.pytanie.placeholder = dotykowy() ? _("Napisz wiadomość...")
@@ -322,8 +309,8 @@ function zbudujUklad() {
       dodajPliki(z.clipboardData.files);
     }
   });
-  pole.append(E.plik, E.zalacz, E.katalogPrzycisk, E.internet, E.mcp, E.pytanie, E.wyslij);
-  glowna.append(gora, E.rozmowa, E.uwaga, E.chipy, E.ramkaKatalogu, pole);
+  pole.append(E.plik, E.zalacz, E.pytanie, E.wyslij);
+  glowna.append(gora, E.rozmowa, E.uwaga, E.chipy, pole);
   glowna.addEventListener("dragover", (z) => { if (z.dataTransfer.types.includes("Files")) z.preventDefault(); });
   glowna.addEventListener("drop", (z) => {
     if (!z.dataTransfer.files.length) return;
@@ -340,8 +327,7 @@ function zbudujUklad() {
   app.replaceChildren(uklad);
   new MutationObserver(() => { zaslona.hidden = !uklad.classList.contains("menu-otwarte"); })
     .observe(uklad, { attributes: true, attributeFilter: ["class"] });
-  pokazPrzyciskInternetu();
-  pokazPrzyciskMcp();
+  pokazDostep();
 
   // WHY: po powrocie do karty (telefon zasnął, rozmowa zmieniła się w programie) - świeże dane
   document.addEventListener("visibilitychange", () => {
@@ -354,6 +340,8 @@ function zbudujUklad() {
     if (id && (!S.rozmowa || S.rozmowa.id !== id)) otworzRozmowe(id);
   });
   setInterval(odswiezLicznik, 1000);
+  // WHY: polecenia w konsoli i zapisy modelu dodają pliki - drzewo sprawdzane co 5 s (tylko widoczna karta)
+  setInterval(() => { if (S.katalog && document.visibilityState === "visible") wczytajPliki(true); }, 5000);
 }
 
 function dotykowy() {
@@ -369,21 +357,367 @@ function dopasujPole() {
   E.pytanie.style.height = Math.min(E.pytanie.scrollHeight + 2, window.innerHeight * 0.4) + "px";
 }
 
-function pokazPrzyciskInternetu() {
-  E.internet.classList.toggle("wlaczony", S.szukaj);
-  E.internet.setAttribute("aria-pressed", String(S.szukaj));
-  const opis = _f("Szukaj w internecie: {stan}", { stan: S.szukaj ? _("włączone") : _("wyłączone") });
-  E.internet.title = opis;
-  E.internet.setAttribute("aria-label", opis);
+// --- Dostęp w tej rozmowie: internet, katalog roboczy, konsola, serwery MCP ---
+// WHY: przełączniki w pasku bocznym zamiast ikon przy polu pytania (jak w programie, od 1.5.0) - na telefonie
+//      są w wysuwanym menu razem z listą rozmów. Stan zapisuje się z rozmową; nowa rozmowa = wszystko wyłączone.
+function przelacznikDostepu(tytul, zmiana) {
+  const etykieta = el("label", "przelacznik");
+  const pole = el("input");
+  pole.type = "checkbox";
+  pole.addEventListener("change", () => zmiana(pole.checked));
+  etykieta.append(pole, tytul);
+  return { etykieta: etykieta, pole: pole };
 }
 
-function pokazPrzyciskMcp() {
-  E.mcp.classList.toggle("wlaczony", S.mcp);
-  E.mcp.setAttribute("aria-pressed", String(S.mcp));
-  const opis = _f("Narzędzia MCP: {stan}", { stan: S.mcp ? _("włączone") : _("wyłączone") }) +
-    " (" + (S.stan.mcp || []).join(", ") + ")";
-  E.mcp.title = opis;
-  E.mcp.setAttribute("aria-label", opis);
+function zbudujDostep() {
+  const sekcja = el("section", "dostep");
+  sekcja.append(el("h3", "", _("Dostęp w tej rozmowie")));
+  E.dInternet = przelacznikDostepu(_("Internet"), (v) => { S.szukaj = v; zmienionoDostep(); });
+  // WHAT: katalog roboczy - tylko z wybranych kiedyś w programie (decyzja użytkownika)
+  const wiersz = el("label", "wybor-katalogu");
+  wiersz.append(el("span", "", _("Katalog roboczy")));
+  E.dKatalog = el("select");
+  E.dKatalog.addEventListener("change", () => ustawKatalog(E.dKatalog.value || null));
+  wiersz.append(E.dKatalog);
+  E.dZapis = el("select");
+  E.dZapis.setAttribute("aria-label", _("Zapis w katalogu roboczym"));
+  E.dZapis.addEventListener("change", async () => {
+    try {
+      const wynik = await api("/api/tryb_zapisu", { katalog: S.katalog, tryb: E.dZapis.value || null });
+      S.katalogi = wynik.katalogi;
+    } catch (e) {
+      uwaga(e.message, "warn");
+    }
+    pokazDostep();
+  });
+  E.dKonsola = przelacznikDostepu(_("Konsola"), (v) => { S.konsola = v; zmienionoDostep(); sprawdzNarzedzia(); });
+  E.dMcp = przelacznikDostepu(_("Serwery MCP"), (v) => { S.mcp = v; zmienionoDostep(); sprawdzNarzedzia(); });
+  // WHAT: pamięć projektu - przełącznik i pod nim jedna linia: AGENTS.md + mały przycisk "Podsumuj" (jak w programie)
+  E.dPamiec = przelacznikDostepu(_("Pamięć projektu"), (v) => { S.pamiec = v; zmienionoDostep(); });
+  E.dPamiecLinia = el("div", "pamiec-linia");
+  E.dPamiecInfo = el("span", "", "");
+  E.dPodsumuj = el("button", "podsumuj", _("Podsumuj"));
+  E.dPodsumuj.type = "button";
+  E.dPodsumuj.title = _f("Model podsumuje tę rozmowę do {plik} - zobaczysz zmianę przed zapisem", { plik: "AGENTS.md" });
+  E.dPodsumuj.addEventListener("click", podsumujPamiec);
+  E.dPamiecLinia.append(E.dPamiecInfo, E.dPodsumuj);
+  sekcja.append(E.dInternet.etykieta, wiersz, E.dZapis, E.dKonsola.etykieta, E.dMcp.etykieta, E.dPamiec.etykieta,
+    E.dPamiecLinia);
+  return sekcja;
+}
+
+// --- Pliki katalogu roboczego (pasek boczny; jak drzewo w programie) ---
+function zbudujPliki() {
+  const sekcja = el("section", "pliki");
+  sekcja.hidden = true;
+  const gora = el("div", "pliki-gora");
+  gora.append(el("h3", "", _("Pliki")));
+  E.plikiSciezka = el("span", "mono", "");
+  gora.append(E.plikiSciezka);
+  E.drzewo = el("div", "drzewo");
+  sekcja.append(gora, E.drzewo);
+  return sekcja;
+}
+
+async function wczytajPliki(cicho) {
+  if (!S.katalog) {
+    S.pliki = [];
+    S.plikiKatalog = null;
+    pokazPliki();
+    return;
+  }
+  const katalog = S.katalog;
+  try {
+    const wynik = await api("/api/pliki?katalog=" + encodeURIComponent(katalog));
+    if (S.katalog !== katalog) return;
+    // WHY: co 5 s - przebudowa tylko przy zmianie (inaczej znikałoby najechanie i przewinięcie)
+    if (cicho && S.plikiKatalog === katalog && JSON.stringify(wynik.pliki) === JSON.stringify(S.pliki)) return;
+    S.pliki = wynik.pliki;
+    S.plikiKatalog = katalog;
+  } catch (e) {
+    S.pliki = [];
+  }
+  pokazPliki();
+}
+
+function plikiZmienione() {
+  // WHAT: {ścieżka: "nowy"|"zmieniony"} - pliki zapisane przez model w otwartej rozmowie.
+  const wynik = {};
+  for (const w of (S.rozmowa ? S.rozmowa.wiadomosci : [])) {
+    for (const k of w.narzedzia || []) {
+      if ((k.nazwa === "write_file" || k.nazwa === "edit_file") && k.stan === "ok" && k.sciezka) {
+        const sciezka = k.sciezka.replace(/^\.\//, "");
+        if (!(sciezka in wynik)) wynik[sciezka] = k.nowy ? "nowy" : "zmieniony";
+      }
+    }
+  }
+  return wynik;
+}
+
+function pokazPamiec() {
+  // WHAT: przełącznik pamięci projektu (tylko z katalogiem) i linia "AGENTS.md · ..." z "Podsumuj".
+  if (!E.dPamiec) return;
+  E.dPamiec.pole.disabled = !S.katalog;
+  E.dPamiec.pole.checked = Boolean(S.katalog && S.pamiec);
+  E.dPamiec.etykieta.title = S.katalog
+    ? _f("Model czyta {plik} przy każdej odpowiedzi i sam dopisuje w nim ustalenia, strukturę i historię projektu - nowa rozmowa w tym katalogu zaczyna z całą wiedzą.", { plik: "AGENTS.md" })
+    : _f("Najpierw włącz katalog roboczy - pamięć projektu to plik {plik} w nim.", { plik: "AGENTS.md" });
+  E.dPamiecLinia.hidden = !(S.katalog && S.pamiec);
+  const jest = S.plikiKatalog === S.katalog && S.pliki.some((p) => p.s === "AGENTS.md");
+  E.dPamiecInfo.textContent = jest ? "AGENTS.md" : _f("{plik} · jeszcze go nie ma", { plik: "AGENTS.md" });
+  E.dPodsumuj.textContent = S.podsumowuje ? _("Podsumowuję...") : _("Podsumuj");
+  E.dPodsumuj.disabled = S.podsumowuje || !S.rozmowa || pisze();
+}
+
+async function podsumujPamiec() {
+  // WHAT: "Podsumuj" - model pisze nową treść AGENTS.md z tej rozmowy; zmiana do zatwierdzenia (jak w programie).
+  if (!S.rozmowa || S.podsumowuje) return;
+  S.podsumowuje = true;
+  pokazPamiec();
+  let wynik;
+  try {
+    wynik = await api("/api/podsumuj", { id: S.rozmowa.id, model: S.model });
+  } catch (e) {
+    uwaga(_f("Nie udało się podsumować rozmowy: {blad}", { blad: e.message }), "warn");
+    return;
+  } finally {
+    S.podsumowuje = false;
+    pokazPamiec();
+  }
+  okienkoPodsumowania(wynik);
+}
+
+function okienkoPodsumowania(wynik) {
+  const zaslona = el("div", "okno-zaslona");
+  const okno = el("div", "okno");
+  okno.setAttribute("role", "dialog");
+  okno.setAttribute("aria-modal", "true");
+  okno.append(el("h2", "", _f("Podsumowanie do {plik}", { plik: wynik.sciezka })), roznicaElement(wynik.roznica));
+  const przyciski = el("div", "przyciski");
+  const przycisk = (tekst, klasa, akcja) => {
+    const b = el("button", klasa, tekst);
+    b.type = "button";
+    b.addEventListener("click", akcja);
+    return b;
+  };
+  const zapisz = async (nadpisz) => {
+    try {
+      await api("/api/zapisz_plik", { id: S.rozmowa.id, sciezka: wynik.sciezka, tekst: wynik.nowa, mtime: wynik.mtime,
+        nadpisz: Boolean(nadpisz) });
+    } catch (e) {
+      if (e.kod === 409 && window.confirm(e.message + "\n\n" + _("Nadpisać plik Twoją wersją?"))) return zapisz(true);
+      uwaga(e.message, "warn");
+      return;
+    }
+    zaslona.remove();
+    informacja(_("Zapisano"));
+    await wczytajPliki(true);
+    pokazPamiec();
+    if (S.podglad && S.podglad.sciezka === wynik.sciezka && !S.podglad.edytowany) wczytajPodglad(true);
+  };
+  const popraw = async () => {
+    // WHAT: nowa wersja w edytorze podglądu jako niezapisana poprawka - zapis przyciskiem "Zapisz"
+    zaslona.remove();
+    if (!(S.podglad && S.podglad.sciezka === wynik.sciezka)) await otworzPodglad(wynik.sciezka);
+    const p = S.podglad;
+    if (!p || p.sciezka !== wynik.sciezka) return;
+    // WHY: pliku jeszcze nie ma - podgląd nie dostał treści z serwera; zaczynamy od pustego
+    if (!p.dane) p.dane = { sciezka: wynik.sciezka, tekst: "", edycja: true, mtime: null, rozmiar: 0, binarny: false, markdown: true };
+    p.mtime = p.dane.mtime;
+    p.wczytany = p.dane.tekst;
+    p.edytowany = true;
+    p.tekstEdycji = wynik.nowa;
+    p.tryb = "kod";
+    E.podgladTresc.replaceChildren();  // WHY: edytor powstanie od nowa z poprawioną treścią
+    pokazPodglad();
+  };
+  przyciski.append(przycisk(_("Odrzuć"), "przycisk", () => zaslona.remove()), el("span", "odstep"),
+    przycisk(_("Popraw"), "przycisk", popraw), przycisk(_("Zapisz"), "przycisk glowny", () => zapisz(false)));
+  okno.append(przyciski);
+  zaslona.append(okno);
+  document.body.append(zaslona);
+}
+
+function pokazPliki() {
+  if (!E.pliki) return;
+  pokazPamiec();  // WHY: "AGENTS.md · jeszcze go nie ma" zależy od listy plików
+  E.pliki.hidden = !S.katalog;
+  if (!S.katalog) return;
+  const k = S.katalogi.find((x) => x.sciezka === S.katalog);
+  E.plikiSciezka.textContent = k ? k.krotko : S.katalog;
+  E.plikiSciezka.title = S.katalog;
+  const zmienione = plikiZmienione();
+  E.drzewo.replaceChildren();
+  for (const p of S.pliki) {
+    const czesci = p.s.split("/");
+    // WHY: pozycja widoczna tylko, gdy wszystkie foldery nad nią są rozwinięte
+    let widoczny = true;
+    for (let i = 1; i < czesci.length; i++) {
+      if (!S.rozwiniete.has(czesci.slice(0, i).join("/"))) { widoczny = false; break; }
+    }
+    if (!widoczny) continue;
+    const b = el("button", "plik" + (S.podglad && S.podglad.sciezka === p.s ? " wybrany" : ""));
+    b.type = "button";
+    b.style.paddingLeft = (6 + (czesci.length - 1) * 14) + "px";
+    b.append(el("span", "strzalka", p.k ? (S.rozwiniete.has(p.s) ? "▾" : "▸") : ""));
+    b.append(el("span", "nazwa" + (zmienione[p.s] ? " " + zmienione[p.s] : ""), czesci[czesci.length - 1] + (p.k ? "/" : "")));
+    if (zmienione[p.s]) {
+      b.append(el("span", "znacznik " + zmienione[p.s], "●"));
+      b.title = zmienione[p.s] === "nowy" ? _("nowy - utworzony w tej rozmowie") : _("zmieniony w tej rozmowie");
+    }
+    // WHAT: prawy klik (na telefonie przytrzymanie): Zmień nazwę / Usuń - jak w programie
+    b.addEventListener("contextmenu", (z) => { z.preventDefault(); menuPliku(p, b, z); });
+    b.addEventListener("click", () => {
+      if (p.k) {
+        if (S.rozwiniete.has(p.s)) S.rozwiniete.delete(p.s); else S.rozwiniete.add(p.s);
+        pokazPliki();
+      } else {
+        otworzPodglad(p.s);
+        zamknijMenu();
+      }
+    });
+    E.drzewo.append(b);
+  }
+  if (!S.pliki.length) E.drzewo.append(el("div", "pusto", _("Brak plików.")));
+}
+
+function menuPliku(p, przy, zdarzenie) {
+  const zaslona = el("div", "zaslona przezroczysta");
+  const menu = el("div", "menu");
+  const zamknij = () => { menu.remove(); zaslona.remove(); };
+  zaslona.addEventListener("click", zamknij);
+  const pozycje = [[_("Zmień nazwę..."), () => zmienNazwePliku(p)], [_("Usuń..."), () => usunPlik(p), "niebezpieczne"]];
+  if (!p.k) pozycje.unshift([_("Otwórz"), () => { otworzPodglad(p.s); zamknijMenu(); }]);
+  for (const [tekst, akcja, klasa] of pozycje) {
+    const b = el("button", klasa || "", tekst);
+    b.type = "button";
+    b.addEventListener("click", () => { zamknij(); akcja(); });
+    menu.append(b);
+  }
+  document.body.append(zaslona, menu);
+  const r = przy.getBoundingClientRect();
+  const x = zdarzenie ? zdarzenie.clientX : r.left;
+  const y = zdarzenie ? zdarzenie.clientY : r.bottom + 4;
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + "px";
+}
+
+function zrodloOperacji() {
+  // WHY: jak zrodloPodgladu - zapisana rozmowa po id, nowa po wybranym katalogu
+  return S.rozmowa ? { id: S.rozmowa.id } : { katalog: S.katalog };
+}
+
+async function zmienNazwePliku(p) {
+  const stara = p.s.split("/").pop();
+  const nowa = prompt(_("Nowa nazwa:"), stara);
+  if (nowa === null || nowa.trim() === stara) return;
+  let wynik;
+  try {
+    wynik = await api("/api/plik_nazwa", Object.assign(zrodloOperacji(), { sciezka: p.s, nazwa: nowa }));
+  } catch (e) {
+    uwaga(_f("Nie udało się zmienić nazwy: {blad}", { blad: e.message }), "warn");
+    return;
+  }
+  // WHAT: rozwinięte foldery i otwarty podgląd idą za nową nazwą
+  const przenies = (s) => (s === p.s || s.startsWith(p.s + "/")) ? wynik.sciezka + s.slice(p.s.length) : null;
+  S.rozwiniete = new Set([...S.rozwiniete].map((s) => przenies(s) || s));
+  if (S.podglad && przenies(S.podglad.sciezka)) {
+    S.podglad.sciezka = przenies(S.podglad.sciezka);
+    E.podgladNazwa.textContent = S.podglad.sciezka;
+  }
+  await wczytajPliki();
+}
+
+async function usunPlik(p) {
+  const pytanie = p.k ? _f("Przenieść folder {sciezka} razem z zawartością do kosza?", { sciezka: p.s })
+    : _f("Przenieść plik {sciezka} do kosza?", { sciezka: p.s });
+  if (!window.confirm(pytanie + "\n\n" + _("Odzyskasz go z kosza systemu."))) return;
+  try {
+    await api("/api/plik_usun", Object.assign(zrodloOperacji(), { sciezka: p.s }));
+  } catch (e) {
+    uwaga(_f("Nie udało się usunąć: {blad}", { blad: e.message }), "warn");
+    return;
+  }
+  if (S.podglad && (S.podglad.sciezka === p.s || S.podglad.sciezka.startsWith(p.s + "/"))) zamknijPodglad(true);
+  await wczytajPliki();
+}
+
+function sprawdzNarzedzia() {
+  const m = wybranyModel();
+  if ((S.katalog || S.konsola || S.mcp) && m && !m.narzedzia) {
+    uwaga(_f("{model} nie umie korzystać z narzędzi - wybierz model z tagiem \"narzędzia\" (np. qwen3, gemma4) albo wyłącz dostęp do plików, konsoli i MCP.",
+      { model: m.krotka }), "warn");
+  }
+}
+
+async function zmienionoDostep() {
+  // WHAT: zmiana przełącznika w zapisanej rozmowie trafia od razu do jej pliku (jak w programie).
+  pokazDostep();
+  if (!S.rozmowa || pisze()) return;
+  try {
+    await api("/api/dostep", { id: S.rozmowa.id, katalog: S.katalog, internet: S.szukaj, konsola: S.konsola, mcp: S.mcp,
+      pamiec: S.pamiec });
+  } catch (e) {
+    if (e.kod !== 409) uwaga(e.message, "warn");
+  }
+}
+
+function pokazDostep() {
+  if (!E.dInternet) return;
+  const zrodlo = S.stan.szukanie ? "" : " " + _("Wyszukiwanie: brak źródła - wybierzesz je w programie (Ustawienia, karta \"Czat\").");
+  E.dInternet.pole.checked = S.szukaj;
+  E.dInternet.etykieta.title = _("Wyszukiwanie w odpowiedziach i dostęp do sieci dla poleceń w konsoli (np. npm install).") + zrodlo;
+  // katalog
+  E.dKatalog.replaceChildren();
+  const brak = el("option", "", _("brak"));
+  brak.value = "";
+  E.dKatalog.append(brak);
+  for (const k of S.katalogi) {
+    const o = el("option", "", k.krotko);
+    o.value = k.sciezka;
+    E.dKatalog.append(o);
+  }
+  if (S.katalog && !S.katalogi.some((k) => k.sciezka === S.katalog)) {
+    const o = el("option", "", S.katalog);
+    o.value = S.katalog;
+    E.dKatalog.append(o);
+  }
+  E.dKatalog.value = S.katalog || "";
+  E.dKatalog.title = _("Model może przeglądać i czytać pliki w wybranym folderze, a zapisywać je tylko po Twojej zgodzie. Nowy katalog wybierzesz w programie.");
+  E.dZapis.hidden = !S.katalog;
+  if (S.katalog) {
+    const k = S.katalogi.find((x) => x.sciezka === S.katalog);
+    E.dZapis.replaceChildren();
+    const jak = el("option", "", _f("Zapis: jak w Ustawieniach ({tryb})", { tryb: nazwaTrybu(S.domyslnyTryb).toLowerCase() }));
+    jak.value = "";
+    E.dZapis.append(jak);
+    for (const tryb of ["pytaj", "sesja", "zawsze"]) {
+      const o = el("option", "", _f("Zapis: {tryb}", { tryb: nazwaTrybu(tryb).toLowerCase() }));
+      o.value = tryb;
+      E.dZapis.append(o);
+    }
+    E.dZapis.value = k && k.wlasny ? k.tryb : "";
+  }
+  // konsola - tylko z katalogiem i działającą piaskownicą
+  const powod = !S.katalog ? _("Najpierw wybierz katalog roboczy - polecenia działają tylko w nim.") : S.stan.konsola;
+  if (powod) S.konsola = false;
+  E.dKonsola.pole.disabled = Boolean(powod);
+  E.dKonsola.pole.checked = S.konsola;
+  E.dKonsola.etykieta.title = powod || _("Model może uruchamiać polecenia (testy, budowanie, git) w katalogu roboczym - w piaskownicy i zawsze po Twojej zgodzie.");
+  const serwery = S.stan.mcp || [];
+  if (!serwery.length) S.mcp = false;
+  E.dMcp.pole.disabled = !serwery.length;
+  E.dMcp.pole.checked = S.mcp;
+  E.dMcp.etykieta.title = serwery.length ? _f("Model może używać narzędzi innych programów (serwery: {serwery}).", { serwery: serwery.join(", ") })
+    : _("Brak włączonych serwerów MCP - dodasz je w programie (Ustawienia, karta \"Czat\").");
+  pokazPamiec();
+  // WHY: inny katalog = drzewo od nowa (rozwinięcia dotyczyły poprzedniego); ten sam - same znaczniki
+  if (S.katalog !== S.plikiKatalog) {
+    S.rozwiniete = new Set();
+    wczytajPliki();
+  } else {
+    pokazPliki();
+  }
 }
 
 function uwaga(tekst, stan) {
@@ -478,8 +812,13 @@ function pokazListe() {
     const data = new Date(r.zmieniono * 1000).toLocaleString(S.stan.jezyk, {
       day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const model = (r.model || "").split("/").pop().split(":")[0];
-    poz.append(el("div", "tytul", r.tytul), el("div", "opis", data + (model ? "  ·  " + model : "")));
-    poz.title = r.tytul;
+    // projekt (rozmowa z katalogiem roboczym) = folder, zwykły czat = dymek - jak w programie
+    const znak = el("span", "rodzaj" + (r.projekt ? " projekt" : ""));
+    znak.innerHTML = ikona(r.projekt ? "projekt" : "czat");
+    const tytul = el("div", "tytul");
+    tytul.append(znak, document.createTextNode(r.tytul));
+    poz.append(tytul, el("div", "opis", data + (model ? "  ·  " + model : "")));
+    poz.title = r.projekt ? _f("Projekt: {tytul}", { tytul: r.tytul }) : r.tytul;
     const wiecej = el("button", "wiecej", "⋯");
     wiecej.type = "button";
     wiecej.title = _("Więcej");
@@ -541,10 +880,18 @@ async function usunRozmowe(r) {
 }
 
 // --- Rozmowa ---
-function nowaRozmowa() {
+function nowaRozmowa(bezPytania) {
+  if (bezPytania !== true && !moznaPorzucicEdycje()) return;
   zamknijStrumien();
-  zamknijPodglad();
+  zamknijPodglad(true);
   S.rozmowa = null;
+  S.wyniki = {};
+  S.otwarteWyniki = new Set();
+  // WHY: nowa rozmowa zaczyna bez internetu, plików, konsoli i MCP (jak w programie)
+  S.szukaj = S.konsola = S.mcp = false;
+  S.pamiec = true;
+  S.katalog = null;
+  pokazDostep();
   history.replaceState(null, "", location.pathname);
   uwaga("");
   pokazRozmowe();
@@ -553,24 +900,32 @@ function nowaRozmowa() {
 }
 
 async function otworzRozmowe(id, cicho) {
+  if ((!S.rozmowa || S.rozmowa.id !== id) && !moznaPorzucicEdycje()) return;
   let r;
   try {
     r = await api("/api/rozmowa?id=" + encodeURIComponent(id));
   } catch (e) {
     if (!cicho) uwaga(e.kod === 400 ? _("Tej rozmowy już nie ma.") : e.message, "warn");
-    if (cicho && S.rozmowa && S.rozmowa.id === id) nowaRozmowa();
+    if (cicho && S.rozmowa && S.rozmowa.id === id) nowaRozmowa(true);
     return;
   }
   const naDole = blisko(E.rozmowa);
   const inna = !S.rozmowa || S.rozmowa.id !== id;
   S.rozmowa = r;
   if (inna) {
+    S.wyniki = {};  // WHY: klucze "wiadomość,krok" dotyczą jednej rozmowy
+    S.otwarteWyniki = new Set();
     zamknijStrumien();
-    zamknijPodglad();
+    zamknijPodglad(true);
     uwaga("");
-    // WHY: katalog roboczy wraca razem z rozmową (jak w programie)
+    // WHY: katalog roboczy i przełączniki dostępu wracają razem z rozmową (jak w programie)
     S.katalog = r.katalog || null;
-    pokazKatalog();
+    const d = r.dostep || {};
+    S.szukaj = Boolean(d.internet);
+    S.konsola = Boolean(d.konsola);
+    S.mcp = Boolean(d.mcp);
+    S.pamiec = d.pamiec !== false;
+    pokazDostep();
     history.replaceState(null, "", "#r=" + id);
     // WHY: dalej rozmawiamy tym samym modelem - o ile jest na liście (jak w programie)
     const dotychczasowy = r.host + "|" + r.model;
@@ -596,6 +951,7 @@ function przewinNaDol() {
 }
 
 function pokazRozmowe(naDol) {
+  pokazPamiec();  // WHY: "Podsumuj" tylko po odpowiedzi - stan zmienia się razem z rozmową
   S.kody = [];
   E.rozmowa.replaceChildren();
   const wiadomosci = S.rozmowa ? S.rozmowa.wiadomosci : [];
@@ -692,7 +1048,20 @@ function wypelnijDymek(dymek, w) {
   }
   if (w.narzedzia && w.narzedzia.length) {
     const kroki = el("div", "kroki");
-    for (const k of w.narzedzia) kroki.append(el("div", k.stan === "blad" ? "blad" : "", "› " + k.opis));
+    w.narzedzia.forEach((k, nr) => {
+      kroki.append(el("div", k.stan === "blad" || k.stan === "odrzucono" || k.stan === "zablokowano" ? "blad" : "", "› " + k.opis));
+      if (k.wynik && dymek.dataset.indeks !== undefined) {
+        // WHAT: wynik polecenia w samej rozmowie - rozwijany blok kodu "$ polecenie" + wyjście (jak w programie);
+        //       wyjście pobierane dopiero przy pierwszym rozwinięciu (/api/wynik)
+        const klucz = dymek.dataset.indeks + "," + nr;
+        const blok = el("details", "wynik-polecenia");
+        const pre = el("pre", "kod-pliku", S.wyniki[klucz] || "…");
+        blok.append(el("summary", "", _("pokaż wynik")), pre);
+        blok.open = S.otwarteWyniki.has(klucz);
+        blok.addEventListener("toggle", () => przelaczWynik(blok, klucz, pre));
+        kroki.append(blok);
+      }
+    });
     dymek.append(kroki);
   }
   const myslenie = mysleniezTresci(w);
@@ -922,8 +1291,8 @@ async function wyslij() {
   try {
     const wynik = await api("/api/wyslij", {
       id: S.rozmowa ? S.rozmowa.id : null, model: S.model, tekst: tekst,
-      myslenie: E.myslenie.checked, szukaj: S.szukaj, katalog: S.katalog, mcp: S.mcp,
-      zalaczniki: gotowe.map((z) => z.token),
+      myslenie: E.myslenie.checked, internet: S.szukaj, katalog: S.katalog, mcp: S.mcp, konsola: S.konsola,
+      pamiec: S.pamiec, zalaczniki: gotowe.map((z) => z.token),
     });
     E.pytanie.value = "";
     S.zalaczniki = [];
@@ -973,6 +1342,7 @@ function sluchaj(id) {
     pokazProsbe(null);
     if (S.rozmowa && S.rozmowa.id === id) await otworzRozmowe(id, true);
     if (S.podglad) wczytajPodglad(true);
+    wczytajPliki(true);
     wczytajRozmowy();
     wczytajModele();  // WHY: model jest teraz w pamięci - widać to w opisie
     if (S.poPrzerwaniu) {
@@ -998,6 +1368,23 @@ function odswiezOstatnia() {
   if (naDole) przewinNaDol();
 }
 
+async function przelaczWynik(blok, klucz, pre) {
+  if (!blok.open) {
+    S.otwarteWyniki.delete(klucz);
+    return;
+  }
+  S.otwarteWyniki.add(klucz);
+  if (S.wyniki[klucz] || !S.rozmowa) return;
+  const [w, k] = klucz.split(",");
+  try {
+    const wynik = await api("/api/wynik?id=" + encodeURIComponent(S.rozmowa.id) + "&w=" + w + "&k=" + k);
+    S.wyniki[klucz] = "$ " + wynik.polecenie.split(/\s+/).join(" ") + "\n" + (wynik.wyjscie.trimEnd() || _("(polecenie nic nie wypisało)"));
+    pre.textContent = S.wyniki[klucz];
+  } catch (e) {
+    pre.textContent = e.message;
+  }
+}
+
 // --- Kliknięcia w rozmowie: kopiowanie, ponów, popraw ---
 async function klikWRozmowie(z) {
   const przycisk = z.target.closest("button");
@@ -1014,8 +1401,8 @@ async function klikWRozmowie(z) {
   if (!akcja || !S.rozmowa || pisze()) return;
   try {
     const wynik = await api("/api/akcja", {
-      id: S.rozmowa.id, akcja: akcja, model: S.model, myslenie: E.myslenie.checked, szukaj: S.szukaj,
-      katalog: S.katalog, mcp: S.mcp,
+      id: S.rozmowa.id, akcja: akcja, model: S.model, myslenie: E.myslenie.checked, internet: S.szukaj,
+      katalog: S.katalog, mcp: S.mcp, konsola: S.konsola, pamiec: S.pamiec,
     });
     if (akcja === "popraw") {
       E.pytanie.value = wynik.tekst || "";
@@ -1076,76 +1463,16 @@ function nazwaTrybu(tryb) {
   return { pytaj: _("Pytaj za każdym razem"), sesja: _("Pytaj raz na sesję"), zawsze: _("Zezwalaj zawsze") }[tryb] || tryb;
 }
 
-function menuKatalogow(przy) {
-  // WHAT: wybór katalogu roboczego - tylko z wybranych kiedyś w programie (decyzja użytkownika).
-  const zaslona = el("div", "zaslona przezroczysta");
-  const menu = el("div", "menu");
-  const zamknij = () => { menu.remove(); zaslona.remove(); };
-  zaslona.addEventListener("click", zamknij);
-  const pozycja = (tekst, akcja, wybrana) => {
-    const b = el("button", wybrana ? "wybrana" : "", tekst);
-    b.type = "button";
-    b.addEventListener("click", () => { zamknij(); akcja(); });
-    menu.append(b);
-  };
-  pozycja(_("Bez katalogu roboczego"), () => ustawKatalog(null), !S.katalog);
-  for (const k of S.katalogi) pozycja(k.krotko, () => ustawKatalog(k.sciezka), S.katalog === k.sciezka);
-  menu.append(el("p", "menu-uwaga", _("Nowy katalog wybierzesz w programie - przyciskiem z folderem w czacie.")));
-  document.body.append(zaslona, menu);
-  const p = przy.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(p.left, window.innerWidth - menu.offsetWidth - 8)) + "px";
-  menu.style.top = Math.max(8, p.top - menu.offsetHeight - 6) + "px";
-}
-
 function ustawKatalog(katalog) {
   S.katalog = katalog;
-  pokazKatalog();
-  const m = wybranyModel();
-  if (katalog && m && !m.narzedzia) {
-    uwaga(_f("{model} nie umie korzystać z narzędzi - do pracy na plikach wybierz model z tagiem \"narzędzia\" (np. qwen3, gemma4) albo odepnij katalog.",
-      { model: m.krotka }), "warn");
-  }
+  if (!katalog) S.konsola = false;
+  zmienionoDostep();
+  sprawdzNarzedzia();
 }
 
 function pokazKatalog() {
-  if (!E.ramkaKatalogu) return;
-  E.katalogPrzycisk.classList.toggle("wlaczony", Boolean(S.katalog));
-  E.ramkaKatalogu.replaceChildren();
-  E.ramkaKatalogu.hidden = !S.katalog;
-  if (!S.katalog) return;
-  const k = S.katalogi.find((x) => x.sciezka === S.katalog);
-  const krotko = k ? k.krotko : S.katalog;
-  E.ramkaKatalogu.append(ikonaElement("folder"), el("span", "sciezka-katalogu", _f("Katalog roboczy: {katalog}", { katalog: krotko })));
-  // WHAT: tryb zapisu dla tego projektu - jak menu "Zapis: ..." w programie
-  const wybor = el("select");
-  wybor.setAttribute("aria-label", _("Zapis w katalogu roboczym"));
-  const jak = el("option", "", _f("Jak w Ustawieniach ({tryb})", { tryb: nazwaTrybu(S.domyslnyTryb).toLowerCase() }));
-  jak.value = "";
-  wybor.append(jak);
-  for (const tryb of ["pytaj", "sesja", "zawsze"]) {
-    const o = el("option", "", nazwaTrybu(tryb));
-    o.value = tryb;
-    wybor.append(o);
-  }
-  wybor.value = k && k.wlasny ? k.tryb : "";
-  wybor.addEventListener("change", async () => {
-    try {
-      const wynik = await api("/api/tryb_zapisu", { katalog: S.katalog, tryb: wybor.value || null });
-      S.katalogi = wynik.katalogi;
-    } catch (e) {
-      uwaga(e.message, "warn");
-    }
-    pokazKatalog();
-  });
-  const odepnij = przyciskIkona("zamknij", _("Odepnij katalog"));
-  odepnij.addEventListener("click", () => ustawKatalog(null));
-  E.ramkaKatalogu.append(wybor, odepnij);
-}
-
-function ikonaElement(nazwa) {
-  const s = el("span", "ikona-w-tekscie");
-  s.innerHTML = ikona(nazwa);
-  return s;
+  // WHY: dawna nazwa (pasek katalogu nad polem) - dziś to panel dostępu w pasku bocznym
+  pokazDostep();
 }
 
 // --- Zgoda na zapis pliku (jak okienko w programie) ---
@@ -1166,6 +1493,10 @@ function pokazProsbe(prosba) {
   okno.setAttribute("aria-modal", "true");
   if (prosba.mcp) {
     okienkoNarzedziaMcp(okno, zaslona, prosba);
+    return;
+  }
+  if (prosba.konsola) {
+    okienkoPolecenia(okno, zaslona, prosba);
     return;
   }
   okno.append(el("h2", "", prosba.nowy ? _("Model chce utworzyć plik") : _("Model chce zmienić plik")),
@@ -1227,6 +1558,56 @@ function okienkoNarzedziaMcp(okno, zaslona, prosba) {
   zezwol.type = "button";
   zezwol.addEventListener("click", decyzja("raz"));
   przyciski.append(odrzuc, el("span", "odstep"), zezwol);
+  okno.append(przyciski);
+  zaslona.append(okno);
+  document.body.append(zaslona);
+}
+
+function okienkoPolecenia(okno, zaslona, prosba) {
+  // WHAT: model chce uruchomić polecenie - Uruchom / Odrzuć, zawsze (jak w programie, bez "zezwalaj zawsze").
+  okno.append(el("h2", "", _("Model chce uruchomić polecenie")));
+  if (prosba.cel) okno.append(el("p", "wyciszony", prosba.cel));
+  okno.append(el("pre", "roznica", prosba.polecenie || ""));
+  const k = S.katalogi.find((x) => x.sciezka === prosba.katalog);
+  okno.append(el("p", "wyciszony", _f("w katalogu: {katalog} · {siec} · limit {minuty} min", {
+    katalog: k ? k.krotko : prosba.katalog,
+    siec: prosba.siec ? _("z dostępem do internetu") : _("bez dostępu do internetu"), minuty: prosba.limit || 2,
+  })));
+  if (!prosba.git) okno.append(el("p", "ostrzezenie", _("Ten katalog nie jest w repozytorium git - zmian w plikach nie cofniesz.")));
+  const przyciski = el("div", "przyciski");
+  const decyzja = (wybor) => async () => {
+    for (const b of przyciski.querySelectorAll("button")) b.disabled = true;
+    try {
+      await api("/api/zgoda", { id: S.rozmowa.id, nr: prosba.nr, wybor: wybor });
+    } catch (e) {
+      uwaga(e.message, "warn");
+    }
+    zaslona.remove();
+  };
+  const odrzuc = el("button", "przycisk", _("Odrzuć"));
+  odrzuc.type = "button";
+  odrzuc.addEventListener("click", decyzja(null));
+  const uruchom = el("button", "przycisk glowny", _("Uruchom polecenie"));
+  uruchom.type = "button";
+  uruchom.addEventListener("click", decyzja("raz"));
+  przyciski.append(odrzuc);
+  if (prosba.regula) {
+    // WHAT: reguły z okna zgody - jak w programie (lista w Ustawieniach, karta "Czat", "Konsola")
+    const blokuj = el("button", "przycisk", _f("Blokuj: {regula}", { regula: prosba.regula }));
+    blokuj.type = "button";
+    blokuj.addEventListener("click", decyzja("nigdy"));
+    przyciski.append(blokuj);
+  }
+  przyciski.append(el("span", "odstep"));
+  if (prosba.regula) {
+    const zawsze = el("button", "przycisk", _f("Zawsze pozwalaj: {regula}", { regula: prosba.regula }));
+    zawsze.type = "button";
+    zawsze.disabled = !prosba.proste;
+    zawsze.title = prosba.proste ? "" : _("Polecenia z ; | & > < albo $(...) zawsze wymagają zgody - po takich znakach dalej może być wszystko.");
+    zawsze.addEventListener("click", decyzja("zawsze"));
+    przyciski.append(zawsze);
+  }
+  przyciski.append(uruchom);
   okno.append(przyciski);
   zaslona.append(okno);
   document.body.append(zaslona);
@@ -1297,8 +1678,10 @@ function zbudujPodglad() {
   E.podgladChipy = {};
   const chipy = el("div", "przelacznik-widokow");
   for (const [tryb, tekst, opis] of [["kod", _("Kod"), _("Treść pliku z numerami linii")],
+    ["markdown", _("Markdown"), _("Plik Markdown tak, jak wygląda - nagłówki, listy, tabele, kod")],
     ["zmiany", _("Zmiany"), _("Co zmienił model - względem wersji sprzed pierwszej zmiany w tej sesji")],
-    ["strona", _("Strona"), _("Strona tak, jak w przeglądarce - także gry z JavaScriptem")]]) {
+    ["strona", _("Strona"), _("Strona tak, jak w przeglądarce - także gry z JavaScriptem")],
+    ["obraz", _("Obraz"), _("Obraz tak, jak wygląda - zmniejszony do panelu")]]) {
     const b = el("button", "chip-widoku", tekst);
     b.type = "button";
     b.title = opis;
@@ -1314,14 +1697,39 @@ function zbudujPodglad() {
   const zamknij = przyciskIkona("zamknij", _("Zamknij podgląd"), "przycisk ikona");
   zamknij.addEventListener("click", zamknijPodglad);
   gora.append(E.podgladNazwa, chipy, E.podgladOtworz, zamknij);
+  // WHAT: zapis poprawek z edytora (widok "Kod") i "Wczytaj z dysku" przy zmianie pliku pod poprawkami
+  E.podgladZapisz = el("button", "przycisk glowny maly", _("Zapisz"));
+  E.podgladZapisz.type = "button";
+  E.podgladZapisz.title = _("Zapisz plik (Ctrl+S)");
+  E.podgladZapisz.hidden = true;
+  E.podgladZapisz.addEventListener("click", () => zapiszPlik(false));
+  E.podgladZDysku = el("button", "link-pliku", _("Wczytaj z dysku"));
+  E.podgladZDysku.type = "button";
+  E.podgladZDysku.hidden = true;
+  E.podgladZDysku.addEventListener("click", () => {
+    if (!S.podglad) return;
+    S.podglad.edytowany = false;
+    S.podglad.tekstEdycji = null;
+    wczytajPodglad();
+  });
   E.podgladInfo = el("div", "podglad-info");
+  E.podgladStan = el("span", "", "");
+  E.podgladInfo.append(E.podgladStan, E.podgladZDysku, E.podgladZapisz);
   E.podgladTresc = el("div", "podglad-tresc");
   panel.append(gora, E.podgladInfo, E.podgladTresc);
   return panel;
 }
 
+function zrodloPodgladu() {
+  // WHY: nowa rozmowa (jeszcze bez zapisu) z wybranym katalogiem - podgląd z drzewa plików po katalogu
+  return S.rozmowa ? "id=" + encodeURIComponent(S.rozmowa.id) : "katalog=" + encodeURIComponent(S.katalog || "");
+}
+
 async function otworzPodglad(sciezka) {
-  S.podglad = { sciezka: sciezka, tryb: null, dane: null, mtime: null };
+  if (S.podglad && S.podglad.sciezka === sciezka) return;
+  if (!moznaPorzucicEdycje()) return;
+  S.podglad = { sciezka: sciezka, tryb: null, dane: null, mtime: null, wczytany: null, edytowany: false, tekstEdycji: null };
+  pokazPliki();  // WHY: podświetlenie otwartego pliku w drzewie
   E.podglad.hidden = false;
   E.uklad.classList.add("z-podgladem");
   E.podgladNazwa.textContent = sciezka;
@@ -1330,10 +1738,12 @@ async function otworzPodglad(sciezka) {
   S.zegarPodgladu = setInterval(sprawdzPodglad, 1500);
 }
 
-function zamknijPodglad() {
+function zamknijPodglad(bezPytania) {
+  if (bezPytania !== true && !moznaPorzucicEdycje()) return;
   clearInterval(S.zegarPodgladu);
   S.podglad = null;
   if (!E.podglad) return;
+  pokazPliki();
   E.podglad.hidden = true;
   E.uklad.classList.remove("z-podgladem");
   E.podgladTresc.replaceChildren();
@@ -1341,27 +1751,29 @@ function zamknijPodglad() {
 
 async function wczytajPodglad(cicho) {
   const p = S.podglad;
-  if (!p || !S.rozmowa) return;
+  if (!p || (!S.rozmowa && !S.katalog)) return;
   try {
-    p.dane = await api("/api/plik?id=" + encodeURIComponent(S.rozmowa.id) + "&sciezka=" + encodeURIComponent(p.sciezka));
+    p.dane = await api("/api/plik?" + zrodloPodgladu() + "&sciezka=" + encodeURIComponent(p.sciezka));
     p.mtime = p.dane.mtime;
   } catch (e) {
     if (!cicho) {
-      E.podgladInfo.textContent = e.message;
+      E.podgladStan.textContent = e.message;
       E.podgladTresc.replaceChildren();
     }
     return;
   }
-  if (!p.tryb) p.tryb = p.dane.strona ? "strona" : "kod";
+  // WHY: zawsze najpierw Kod (strona dopiero po kliknięciu "Strona" - jak w programie); zdjęcie jako Obraz
+  //      Markdown od razu sformatowany (sam tekst - nic się nie uruchamia; edycja w "Kod")
+  if (!p.tryb) p.tryb = p.dane.obraz && !p.dane.strona ? "obraz" : p.dane.markdown ? "markdown" : "kod";
   pokazPodglad();
 }
 
 async function sprawdzPodglad() {
   // WHAT: co 1,5 s - czy plik się zmienił (model zapisał nową wersję); tak = podgląd od nowa.
   const p = S.podglad;
-  if (!p || !S.rozmowa || document.visibilityState !== "visible") return;
+  if (!p || (!S.rozmowa && !S.katalog) || document.visibilityState !== "visible") return;
   try {
-    const meta = await api("/api/plik?meta=1&id=" + encodeURIComponent(S.rozmowa.id) + "&sciezka=" + encodeURIComponent(p.sciezka));
+    const meta = await api("/api/plik?meta=1&" + zrodloPodgladu() + "&sciezka=" + encodeURIComponent(p.sciezka));
     if (S.podglad === p && meta.mtime !== p.mtime) wczytajPodglad(true);
   } catch (e) { /* plik zniknął albo brak połączenia - spróbujemy za chwilę */ }
 }
@@ -1371,15 +1783,73 @@ function pokazPodglad() {
   const d = p.dane;
   if (p.tryb === "zmiany" && !d.roznica) p.tryb = "kod";
   if (p.tryb === "strona" && !d.strona) p.tryb = "kod";
+  if (p.tryb === "obraz" && !d.obraz) p.tryb = "kod";
+  if (p.tryb === "markdown" && !d.markdown) p.tryb = "kod";
   for (const [tryb, b] of Object.entries(E.podgladChipy)) {
     b.classList.toggle("wybrany", tryb === p.tryb);
-    b.disabled = (tryb === "zmiany" && !d.roznica) || (tryb === "strona" && !d.strona);
+    b.disabled = tryb === "zmiany" && !d.roznica;
+    // WHY: "Strona" tylko dla HTML/SVG, "Obraz" tylko dla obrazów
+    b.hidden = (tryb === "strona" && !d.strona) || (tryb === "obraz" && !d.obraz) || (tryb === "markdown" && !d.markdown)
+      || ((tryb === "kod" || tryb === "zmiany") && d.binarny);  // plik binarny - nie ma tekstu do pokazania
   }
-  E.podgladOtworz.hidden = !d.strona;
-  if (d.strona) E.podgladOtworz.href = d.strona;
+  const nowaKarta = d.strona || d.obraz;
+  E.podgladOtworz.hidden = !nowaKarta;
+  if (nowaKarta) E.podgladOtworz.href = nowaKarta;
+  E.podgladOtworz.title = d.strona ? _("Otwórz stronę w nowej karcie") : _("Otwórz w nowej karcie");
   const godzina = new Date(d.mtime * 1000).toLocaleTimeString(S.stan.jezyk);
-  E.podgladInfo.textContent = d.binarny ? _("plik binarny - użyj \"Otwórz\" albo \"Strona\"")
-    : _f("{kb} KB · zmieniony {godzina} · odświeża się sam", { kb: Math.max(1, Math.round(d.rozmiar / 1024)), godzina: godzina });
+  const kb = Math.max(1, Math.round(d.rozmiar / 1024));
+  E.podgladStan.textContent = d.binarny && !d.obraz ? _("plik binarny - w przeglądarce nie da się go pokazać")
+    : _f("{kb} KB · zmieniony {godzina} · odświeża się sam", { kb: kb, godzina: godzina });
+  E.podgladZapisz.hidden = !((p.tryb === "kod" || p.tryb === "markdown") && d.edycja);
+  E.podgladZapisz.disabled = !p.edytowany;
+  E.podgladZDysku.hidden = !(p.edytowany && p.wczytany !== null && d.tekst !== p.wczytany);
+  if (!E.podgladZDysku.hidden) E.podgladStan.textContent = _("Plik zmienił się na dysku (np. zapisał go model) - \"Zapisz\" nadpisze tamte zmiany.");
+  else if (p.edytowany) E.podgladStan.textContent = _("Niezapisane zmiany - Ctrl+S zapisuje.");
+  if (p.tryb === "markdown") {
+    // WHY: te same zasady co odpowiedzi modelu (markdown()): surowy HTML jako tekst, bez obrazków
+    //      z internetu, linki tylko http(s)/mailto; z poprawkami w edytorze - podgląd tego, co piszesz
+    const tresc = p.edytowany && p.tekstEdycji !== null && p.tekstEdycji !== undefined ? p.tekstEdycji : d.tekst;
+    let widok = E.podgladTresc.querySelector(".markdown-pliku");
+    if (!widok) {
+      widok = el("div", "dymek markdown-pliku");
+      widok.addEventListener("click", klikWRozmowie);  // "Kopiuj kod" przy blokach kodu
+      E.podgladTresc.replaceChildren(widok);
+    }
+    if (widok.dataset.tresc !== tresc) {
+      const przewiniecie = widok.scrollTop;
+      widok.innerHTML = markdown(tresc || "");
+      widok.dataset.tresc = tresc;
+      widok.scrollTop = przewiniecie;
+      // WHAT: pola wyboru listy zadań da się klikać - "[ ]" <-> "[x]" w treści (niezapisana poprawka,
+      //       zapis przyciskiem "Zapisz" jak w edytorze); marked rysuje je wyłączone
+      widok.querySelectorAll('input[type="checkbox"]').forEach((pole, numer) => {
+        pole.disabled = !d.edycja;
+        pole.addEventListener("change", () => przelaczZadanie(p, numer));
+      });
+    }
+    return;
+  }
+  if (p.tryb === "obraz") {
+    const adres = d.obraz + "?t=" + d.mtime;
+    let obraz = E.podgladTresc.querySelector(".obraz-podgladu img");
+    if (!obraz) {
+      const ramkaObrazu = el("div", "obraz-podgladu");
+      obraz = el("img");
+      obraz.alt = p.sciezka;
+      ramkaObrazu.append(obraz);
+      E.podgladTresc.replaceChildren(ramkaObrazu);
+    }
+    const stan = () => {
+      if (S.podglad === p && p.tryb === "obraz" && obraz.naturalWidth) {
+        E.podgladStan.textContent = _f("{szer}×{wys} px · {kb} KB · zmieniony {godzina} · odświeża się sam",
+          { szer: obraz.naturalWidth, wys: obraz.naturalHeight, kb: kb, godzina: godzina });
+      }
+    };
+    obraz.onload = stan;
+    obraz.onerror = () => { E.podgladStan.textContent = _("Nie udało się odczytać obrazu - otwórz go w domyślnym programie."); };
+    if (obraz.dataset.adres !== adres) { obraz.src = adres; obraz.dataset.adres = adres; } else stan();
+    return;
+  }
   const ramka = E.podgladTresc.querySelector("iframe");
   if (p.tryb === "strona") {
     // WHY: piaskownica bez allow-same-origin - skrypt strony nie dostanie się do czatu ani ciasteczek
@@ -1400,6 +1870,10 @@ function pokazPodglad() {
     E.podgladTresc.replaceChildren(roznicaElement(d.roznica));
     return;
   }
+  if (d.edycja) {
+    pokazEdytor(p, d);
+    return;
+  }
   const pre = el("pre", "kod-pliku");
   if (d.tekst !== null) {
     const linie = d.tekst.split("\n");
@@ -1407,6 +1881,106 @@ function pokazPodglad() {
     pre.textContent = linie.map((l, n) => String(n + 1).padStart(szerokosc, " ") + " │ " + l).join("\n");
   }
   E.podgladTresc.replaceChildren(pre);
+}
+
+// WHAT: wiersz listy zadań "- [ ] tekst" / "1. [x] tekst" (to samo wyrażenie co _ZADANIE_MD w lamadeck.py)
+const ZADANIE_MD = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/;
+
+function przelaczZadanie(p, numer) {
+  // WHAT: n-te pole wyboru (bez bloków kodu ```) w treści pliku -> odwrotny stan.
+  const tresc = p.edytowany && p.tekstEdycji !== null && p.tekstEdycji !== undefined ? p.tekstEdycji : p.dane.tekst;
+  const linie = tresc.split("\n");
+  let licznik = 0, wKodzie = false;
+  for (let i = 0; i < linie.length; i++) {
+    if (/^\s*(```|~~~)/.test(linie[i])) { wKodzie = !wKodzie; continue; }
+    const m = !wKodzie && ZADANIE_MD.exec(linie[i]);
+    if (!m) continue;
+    if (licznik++ !== numer) continue;
+    linie[i] = m[1] + (m[2] === " " ? "x" : " ") + "]" + linie[i].slice(m[0].length);
+    if (!p.edytowany) p.wczytany = p.dane.tekst;
+    p.edytowany = true;
+    p.tekstEdycji = linie.join("\n");
+    // WHY: edytor (widok Kod) budujemy od nowa z poprawioną treścią przy następnym wejściu
+    const pole = E.podgladTresc.querySelector("textarea.edytor-pliku");
+    if (pole) pole.value = p.tekstEdycji;
+    pokazPodglad();
+    return;
+  }
+}
+
+function pokazEdytor(p, d) {
+  // WHAT: widok "Kod" jako edytor (prośba użytkownika 2026-12-08, jak w programie). Bez poprawek treść
+  //       z dysku podmienia się sama; z poprawkami zostają, a nad edytorem jest ostrzeżenie.
+  let pole = E.podgladTresc.querySelector("textarea.edytor-pliku");
+  if (!pole) {
+    pole = el("textarea", "edytor-pliku");
+    pole.spellcheck = false;
+    pole.setAttribute("aria-label", _f("Treść pliku {sciezka}", { sciezka: p.sciezka }));
+    pole.addEventListener("input", () => {
+      p.edytowany = true;
+      p.tekstEdycji = pole.value;
+      pokazPodglad();
+    });
+    pole.addEventListener("keydown", (z) => {
+      if ((z.ctrlKey || z.metaKey) && z.key.toLowerCase() === "s") {
+        z.preventDefault();
+        zapiszPlik(false);
+      } else if (z.key === "Tab" && !z.shiftKey && !z.ctrlKey && !z.altKey) {
+        // WHY: Tab wstawia 4 spacje (jak w programie), zamiast przechodzić do następnego przycisku
+        z.preventDefault();
+        pole.setRangeText("    ", pole.selectionStart, pole.selectionEnd, "end");
+        pole.dispatchEvent(new Event("input"));
+      }
+    });
+    pole.value = p.edytowany && p.tekstEdycji !== null && p.tekstEdycji !== undefined ? p.tekstEdycji : d.tekst;
+    E.podgladTresc.replaceChildren(pole);
+  }
+  if (!p.edytowany) {
+    if (pole.value !== d.tekst) {
+      const kursor = pole.selectionStart, przewiniecie = pole.scrollTop;
+      pole.value = d.tekst;
+      pole.setSelectionRange(Math.min(kursor, d.tekst.length), Math.min(kursor, d.tekst.length));
+      pole.scrollTop = przewiniecie;
+    }
+    p.wczytany = d.tekst;
+  }
+}
+
+async function zapiszPlik(nadpisz) {
+  const p = S.podglad;
+  if (!p || !p.edytowany || !p.dane) return;
+  // WHY: treść z poprawek, nie z pola edytora - w widoku Markdown (kliknięte pola wyboru) pola nie ma
+  const pole = E.podgladTresc.querySelector("textarea.edytor-pliku");
+  const tekst = pole ? pole.value : p.tekstEdycji;
+  if (tekst === null || tekst === undefined) return;
+  E.podgladZapisz.disabled = true;
+  try {
+    const wynik = await api("/api/zapisz_plik", {
+      id: S.rozmowa ? S.rozmowa.id : null, katalog: S.rozmowa ? null : S.katalog, sciezka: p.sciezka,
+      tekst: tekst, mtime: p.dane.mtime, nadpisz: Boolean(nadpisz),
+    });
+    p.edytowany = false;
+    p.tekstEdycji = null;
+    p.wczytany = tekst;
+    p.dane.tekst = tekst;
+    p.dane.mtime = wynik.mtime;
+    p.mtime = wynik.mtime;
+    informacja(_("Zapisano"));
+    pokazPodglad();
+    wczytajPliki(true);
+  } catch (e) {
+    if (e.kod === 409 && window.confirm(e.message + "\n\n" + _("Nadpisać plik Twoją wersją?"))) {
+      await zapiszPlik(true);
+      return;
+    }
+    uwaga(e.message, "warn");
+    E.podgladZapisz.disabled = false;
+  }
+}
+
+function moznaPorzucicEdycje() {
+  // WHY: niezapisane poprawki w edytorze nie mogą zniknąć po cichu (inny plik, zamknięcie, inna rozmowa)
+  return !(S.podglad && S.podglad.edytowany) || window.confirm(_("Plik ma niezapisane zmiany. Porzucić je?"));
 }
 
 start();

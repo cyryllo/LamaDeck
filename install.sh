@@ -256,6 +256,15 @@ command -v curl >/dev/null 2>&1 || {
         || echo "Skipping curl - those in-app install buttons won't work until it's installed."
 }
 
+# WHY: since 1.5.0 the chat model can run commands in the working folder ("Console") - always inside
+#      a bubblewrap sandbox; without bwrap that feature is simply off (the app never runs a model's
+#      command unsandboxed), so it's offered, not required.
+command -v bwrap >/dev/null 2>&1 || {
+    _confirm_apt_install bubblewrap \
+        "bubblewrap (bwrap) is not installed - the chat's \"Console\" (commands the model runs in the working folder) needs it as a sandbox." \
+        || echo "Skipping bubblewrap - the chat's Console stays off until it's installed."
+}
+
 # WHY: not every system has pkexec by default either, but the whole app relies
 #      on it for every privileged action (service start/stop/autostart, the
 #      Advanced tab's env vars) - it's its own package on modern Debian/Ubuntu

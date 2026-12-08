@@ -103,10 +103,15 @@ Embedding, Vision). Each tile has **Load** / **Unload** (to or from memory), **C
 A chat with any model on any host, straight from Ollama — with files, the web and tools. It
 doesn't need the router.
 
+**The screen:** while the Chat screen is open, your saved conversations are listed in the main
+sidebar under **Chat** (see [Conversations](#conversations) below). Next to it is the chat column:
+the model card at the top and the **Files** card of the working folder below it (see
+[Working folder](#working-folder)). The conversation itself takes the rest of the window.
+
 **Basics:**
 
-- Choose the model in the panel at the top left (above the list of conversations). Tags under it say what it can do: *pictures*, *thinking*,
-  *tools*, and whether it's already *in memory*.
+- Choose the model in the card at the top of the chat column. A line under it gives its size and host,
+  and tags say what it can do: *pictures*, *thinking*, *tools*, and whether it's already *in memory*.
 - **Enter** sends, **Shift+Enter** starts a new line. While the model writes, **Send** turns into
   **Stop**.
 - **Adding to the request mid-answer:** when you type a new message while the model is thinking
@@ -114,15 +119,39 @@ doesn't need the router.
   goes right after it — handy when the model thinks for too long or heads the wrong way. What it
   already wrote stays in the conversation as interrupted; if it was only thinking, the empty answer
   is removed. The chat in the browser works the same way.
-- Under every answer: tokens per second, the number of tokens and the time. That panel shows
-  the details and **Context** — how much of the model's memory for the conversation is used.
-  From 80% you get a warning; then start a **New conversation**.
+- Every answer shows tokens per second, the number of tokens and the time. The model card has one
+  line **Last answer: 15.1 tok/s · 20.6 s** — hover over it to see generation, prompt processing,
+  tokens and total time. The **Context** bar above it shows how much of the model's memory for the
+  conversation is used. From 80% you get a warning; then start a **New conversation**.
 - **Model thinking** turns reasoning on or off for models that think before answering (qwen3,
   gemma4…) — off, short answers come in a fraction of a second. **Show reasoning** shows it in
   the conversation.
 - Icons next to an answer: **copy** the answer, **regenerate** it (with the model chosen now —
   handy for comparing models), and **edit** the last question. The icon above a code block copies
   just that code.
+- Under the question box there are only the paperclip (attachments) and **Send**.
+
+**Access in this conversation** — under the model and the *Model thinking* / *Show reasoning*
+switches, the model card has switches for what the model may do beyond the conversation itself
+(a switch that is on is amber):
+
+- **Internet** — web search in answers (see below) and network access for console commands. One
+  switch for both.
+- **Working folder** — the model works on the files of a folder you choose (see
+  [Working folder](#working-folder)). Turning it on opens a folder picker; the **Files** card below
+  then shows the folder's path, the folder button (another folder), **Writing: … ▾** and the
+  folder's files.
+- **Console** — the model runs commands in the working folder (see [Console](#console)). It's
+  available only with a working folder and when the sandbox works; otherwise it's greyed out and its
+  tooltip says why.
+- **MCP servers** — tools of other programs (see [MCP servers](#mcp-servers)). Greyed out until you
+  turn a server on in Settings.
+- **Project memory** — the model remembers the project between conversations (see
+  [Project memory](#project-memory-agentsmd)). Available with a working folder; on by default.
+
+The switches are saved with the conversation: when you open an older conversation, its folder and
+switches come back. A **New conversation** starts with everything off. Hover over a switch to see
+what it does. When the window is low, the model card scrolls.
 
 **Attachments** — the paperclip button, dragging a file onto the window, or **Ctrl+V** with a
 screenshot:
@@ -142,21 +171,29 @@ screenshot:
    **Install** (a few minutes, no password). Or choose your own SearXNG server, or **Ollama**
    with an API key from your free ollama.com account.
 2. **Test search** checks that it works.
-3. In the chat, click the **globe** button next to the paperclip — it lights up blue. Every
-   question is now searched on the internet until you click it again.
+3. In the chat, turn on **Internet** under *Access in this conversation*. From now on the model may
+   search the web in this conversation until you turn it off.
 
-The model writes 1–3 search queries, LamaDeck reads up to 5 pages, picks the passages that match
+**It searches only when the question needs it.** A model tagged *tools* (qwen3, gemma4…) decides by
+itself and searches only for things it doesn't reliably know — news, versions, prices,
+documentation; each search shows as a step "› searched the web: …". Other models first write the
+search queries and say when no search is needed (a greeting, a coding question) — then nothing goes
+to the search engine. When it does search: the model writes 1–3 search queries, LamaDeck reads up to 5 pages, picks the passages that match
 your question, and the answer lists the clickable sources below. In the bubble you can see what
 it's doing at the moment.
 
-The folder button next to the globe turns on the **working folder** — see the next section. The
-**plug** button (visible when an MCP server is on in Settings) gives the model tools of other
-programs — see [MCP servers](#mcp-servers). **Open in the browser** at the top of the screen opens
-the current conversation in the [chat in the browser](#chat-in-the-browser).
+**Open in the browser** at the top of the screen opens the current conversation in the
+[chat in the browser](#chat-in-the-browser). **New project...** next to **New conversation** starts
+a conversation already set up for work on a project (see [Working folder](#working-folder)).
 
-**Conversations** are saved automatically after every answer (only on this computer). The list on
-the left opens them and searches titles and content. Right-click a conversation to **Rename**
-(also double-click or F2), **Export to Markdown** or **Delete**.
+### Conversations
+
+Conversations are saved automatically after every answer (only on this computer). While the Chat
+screen is open, the main sidebar shows them under the **Chat** item: a **Search conversations...**
+box (it searches titles and content) and the list — one line each, the title and below it the date
+and the model. Click a conversation to open it. Right-click it to **Rename** (also double-click or
+F2), **Export to Markdown** or **Delete** (also the Delete key). Hover over the list to see where the
+conversations are saved. On the other screens the sidebar looks as usual.
 
 ## Working folder
 
@@ -168,25 +205,89 @@ you to pick one that can.
 
 **How to use it:**
 
-1. In the chat, click the **folder** button next to the globe and choose a folder (e.g. a project).
-   A bar above the message field shows it, together with whether writes need your approval; the ✕
-   there closes the folder.
+1. In the chat, turn on **Working folder** under *Access in this conversation* and choose a folder
+   (e.g. a project) — or press **Choose a folder...** in the **Files** card. The card then shows the
+   folder (see [The Files card](#the-files-card) below). Turning the switch off closes the folder.
 2. Ask in plain words: "what does this project do?", "add a button to index.html", "write a Tetris
    game in one HTML file". Whenever you ask it to **write, create or change** something, the model
    saves it to a file in the folder by itself — you don't have to say "save it". In the chat it only
    tells you which files it saved.
 3. Each step shows in the answer: "› looked through the working folder", "› read the file: index.html",
    "› changed the file: index.html". Below the answer, **Saved files** lists what the model wrote.
-4. Click a saved file to open a **preview next to the conversation** (the left column hides for the
-   time being, ✕ brings it back; drag the border to change the width). Three views: **Code** (with
-   line numbers), **Changes** (what the model changed in this session) and **Page** (a web page or a
-   game shown as in a browser). The preview refreshes by itself whenever the model saves the file
-   again. The arrow button opens the file in its default app.
+4. Click a saved file (or any file in the **Files** card) to open a **preview next to the
+   conversation**: the conversation narrows to about half of the space (drag the border to change the
+   width) and ✕ closes the preview. A file always opens in **Code** (with line numbers); **Changes**
+   shows what the model changed in this session, **Page** (only for `.html` and `.svg`, after you
+   click it) shows a web page or a game as in a browser, and **Image** shows a picture (`.png`,
+   `.jpg`, `.gif`, `.webp`, `.svg`…) scaled down to the panel, with its size in pixels — pictures
+   open in **Image** straight away. Markdown files (`.md`) open in **Markdown** — headings, lists,
+   tables, code and pictures from the folder; links to other files open them in the preview, and
+   task-list checkboxes (`- [ ]`) can be ticked and unticked with a click (then **Save**). The
+   preview refreshes by itself whenever the model saves the file again. The arrow button opens the file in its default app.
+5. **Code** is an editor: fix something yourself and click **Save** (or press Ctrl+S). The header
+   says "Unsaved changes" until you save. If the model changes the file while you're editing, your
+   edits stay and a note says so — **Save** then overwrites the model's version, **Reload from disk**
+   drops your edits. Closing the preview, opening another file or another conversation with unsaved
+   edits asks first. Files over 2 MB and files that aren't UTF-8 text are preview only. A file with
+   Windows line endings (CRLF) keeps them.
 
    ![File preview](img/en/podglad.png)
 
    **Page** needs the QtWebEngine module (in the `.deb` and the AppImage; `install.sh` installs or
    offers it). Without it, **Page** opens the file in your web browser instead.
+
+### The Files card
+
+The **Files** card in the chat column, under the model card, shows the working folder of the open
+conversation:
+
+- the header **Files** with the folder's path, the folder button (picks another folder) and a
+  refresh button,
+- **Writing: … ▾** shows and changes whether writes in this folder need your approval (see below),
+- the folder's tree: folders first, then files, alphabetically. The same things are skipped as for
+  the model (`.git`, `node_modules`, `venv`, hidden files…). Click a folder to expand or collapse
+  it; click a file to open it in the preview on the right (**Code**, and **Changes** / **Page** / **Image** where they fit) —
+  **Code** is also an editor (**Save** / Ctrl+S).
+- Right-click a file or folder for **Rename...** (also F2) and **Delete...** (also Delete key). Deleting
+  asks first and moves it to the system trash, so you can restore it.
+- Files the model saved in this conversation have a dot: amber = changed, green = new (hover to
+  see which).
+
+The tree refreshes by itself — after each step of the model, at the end of the answer, and every few
+seconds, so files created e.g. by a console command show up too. Without a working folder the card
+shows a short hint and a **Choose a folder...** button.
+
+### New project
+
+**New project...** (next to **New conversation** at the top of the Chat screen) sets everything up
+in one window: **Project name** (the folder's name unless you type your own), **Working folder**
+(**Choose...**), **Writing files**, and the **Internet**, **Console**, **MCP servers** and **Project memory
+(AGENTS.md)** switches.
+**Start** opens a new conversation set up that way and saves it right away under the project's name;
+**Cancel** changes nothing. You can change all of it later under *Access in this conversation*.
+
+In the conversation list in the sidebar, projects (conversations with a working folder) have an
+amber folder icon and plain chats a grey speech bubble; hover a project to see its folder. The chat
+in the browser marks them the same way.
+
+### Project memory (AGENTS.md)
+
+A model doesn't remember earlier conversations. The project memory is a short `AGENTS.md` file in
+the working folder — what the project is, decisions, structure, what's left to do, a short history:
+
+- **LamaDeck reads it for the model** at every answer (the first 12 thousand characters; the model
+  reads the rest of a longer file itself). A new conversation in the same folder starts with
+  everything the earlier ones settled. `AGENTS.md` is the name other coding tools look for too.
+- **The model keeps it up to date** after meaningful work — the step shows in the answer as
+  "› updated the project memory: AGENTS.md". Like every write, it needs your approval.
+- **Summarize** (the small button under the switch, next to "AGENTS.md · 2.4 KB") works even when the
+  model forgot: the model writes a new version from this conversation, and a window shows the change
+  — **Save**, **Edit** (the new version opens in the editor on the right, you correct it and save) or
+  **Reject**.
+
+The **Project memory** switch is in *Access in this conversation*; it's on whenever the conversation
+has a working folder, and it's saved with the conversation. In the file tree `AGENTS.md` has an amber
+icon. The chat in the browser has the same switch and **Summarize**.
 
 **Every write needs your approval.** Before anything is saved, a window shows exactly what changes
 (added lines green, removed red):
@@ -204,21 +305,96 @@ you to pick one that can.
 - *Settings → Chat → Writing in the working folder* sets the default for every new folder:
   **Ask every time** (the default), **Ask once per session** (the first approval lets further
   writes through until you close LamaDeck) or **Always allow**.
-- A particular project can have its own choice: click **Writing: … ▾** on the folder bar and pick
-  one of the same options, or **As in Settings**. The project's choice wins over the default — so
+- A particular project can have its own choice: click **Writing: … ▾** in the **Files** card and
+  pick one of the same options, or **As in Settings**. The project's choice wins over the default — so
   you can, say, always allow everywhere but keep asking in one important project.
 
 **Good to know:**
 
-- The model can't leave the chosen folder (not even through `..` or a symbolic link), can't delete
-  files and can't run commands. It takes at most 25 steps per question. Hidden folders and folders
-  like `.git`, `node_modules` or `venv` are skipped.
+- The model can't leave the chosen folder (not even through `..` or a symbolic link) and can't
+  delete files. It runs commands only with the [Console](#console) switch on. It takes at most 25
+  steps per question. Hidden folders and folders like `.git`, `node_modules` or `venv` are skipped.
 - Writing a long file (a whole game, a long page) can take a few minutes on slower hardware: the
   model has to produce the whole file before anything appears. The bubble says the model is still
   working and counts the seconds; the approval window follows.
-- Turn the globe off while working on files, unless you really want a web search — search results
-  take a large part of the model's context.
-- The folder is saved with the conversation and comes back when you open it.
+- Keep **Internet** off while working on files, unless you really want a web search or a command
+  needs the network — search results take a large part of the model's context.
+- The folder and the switches are saved with the conversation and come back when you open it.
+
+## Console
+
+With the console on, the model can run commands in the working folder: tests, builds,
+`git status` / `git diff`, the project's scripts. It reads the output and carries on — for example,
+fixes the code and runs the tests again. It needs a model tagged *tools* (as the working folder
+does).
+
+**How to use it:**
+
+1. Under *Access in this conversation* turn on **Working folder** (choose the folder), then
+   **Console**. Or set both up at once with **New project...**.
+2. Ask in plain words: "run the tests and fix what fails", "build the project", "what changed since
+   the last commit?".
+3. Before every command a window asks for your approval.
+4. Each command shows as a step in the answer, e.g. "› ran: npm test (3.1 s)", "› ran: npm test -
+   exit code 1 (2.4 s)" or "› you rejected the command: …". **▸ show output** next to it unfolds a code block
+   right in the conversation — `$ the command` and what it printed, with a copy icon; **▾ hide
+   output** folds it again.
+
+**Every command needs your approval** — the window **The model wants to run a command**:
+
+![Approving a command](img/en/konsola-zgoda.png)
+
+- at the top, the model's short reason, then the exact command,
+- below it, where and how it runs: "in folder: ~/project · no internet access · limit 2 min" (or
+  *with internet access*),
+- when the folder isn't in a git repository, a warning: *you won't be able to undo changes to
+  files*,
+- **Run command** runs it, **Reject** doesn't (the model is told you rejected it),
+- **Always allow: npm test** runs it and from now on lets commands starting with `npm test` run
+  without asking; **Block: npm test** rejects it and from now on refuses them without asking.
+
+Enter doesn't run the command; you have to click a button.
+
+**Commands without asking and blocked commands** — *Settings → Chat → Console* has two lists, one
+rule per line; a rule matches the start of a command (`npm test` also matches
+`npm test -- --watch`):
+
+- **Without asking** — at first only commands that just read: `ls`, `pwd`, `cat`, `head`, `tail`,
+  `wc`, `grep`, `git status`, `git diff`, `git log`, `git show` (**Restore defaults** brings them
+  back). They apply only to simple commands: with `;`, `|`, `&`, `>`, `<` or `$(...)` LamaDeck always
+  asks — after those characters anything can follow. In the answer such a command shows as
+  "› ran without asking: …".
+- **Always blocked** — e.g. `git push`, `sudo`: the model is refused without asking you ("› blocked
+  in Settings: …"), also when the command is hidden in a longer chain. It's a convenience, not
+  protection — the sandbox is the protection.
+
+The **Always allow** / **Block** buttons in the approval window add rules to these lists.
+
+**The sandbox** — commands run in [bubblewrap](https://github.com/containers/bubblewrap):
+
+- they can write only in the working folder; the rest of the system is read-only,
+- the rest of your home folder is hidden (SSH keys, browser passwords, other projects); programs
+  installed for your user (`~/.local/bin`, uv, nvm, cargo, go, bun, deno) are visible read-only, so
+  your tools still work,
+- `/run`, `/tmp`, `/media` and `/mnt` are empty — no access to the desktop session (DBus), the
+  ssh-agent or other disks,
+- network only with the **Internet** switch on (e.g. for `npm install` or `pip install`),
+- each command gets at most 2 minutes — don't use it for development servers or watchers
+  (`npm run dev`, `--watch`) that never finish on their own,
+- **Stop** ends the command together with all its processes.
+
+**Good to know:**
+
+- The model gets up to about 20,000 characters of the output (the start and the end, where errors
+  usually are); the conversation keeps up to 100,000 characters and **show output** displays about
+  30,000 of them (also the start and the end).
+- Commands and their output are saved with the conversation and included in the Markdown export
+  (a long output there is shortened).
+- The console needs the `bubblewrap` package. The `.deb` installs it, `install.sh` offers it, and
+  the AppImage uses the system's `bwrap`. Without it the **Console** switch is greyed out — install
+  the package (Debian/Ubuntu: `sudo apt install bubblewrap`).
+- The [chat in the browser](#chat-in-the-browser) has the console too, with the same approval
+  window.
 
 ## Chat in the browser
 
@@ -241,9 +417,17 @@ in your web browser. Start a conversation at the computer and carry on from your
 **What you can do in the browser** — everything from the [Chat](#chat) screen: answers as they're
 written, statistics and context, thinking on/off, web search with sources, links in a question,
 attachments (paperclip, drag and drop, paste a screenshot), copy, regenerate and edit, rename,
-export to Markdown and delete. Also the [Working folder](#working-folder): the folder button, the
-approval window before every write, **Saved files** under the answer and the preview next to the
-conversation (Code, Changes, Page). On a phone the conversation list is behind the ☰ button:
+export to Markdown and delete. Also the [Working folder](#working-folder): the approval window
+before every write, **Saved files** under the answer and the preview next to the conversation
+(Code, Changes, Page, Image — Code with editing and **Save**, Ctrl+S); and the [Console](#console): the same **The model wants to run a command**
+window (**Reject** / **Run command**) and **show output** next to each command.
+
+**Access in this conversation** is a box in the side panel: the **Internet** switch, **Working
+folder** (a list of folders) with the writing mode below it, **Console** and **MCP servers** — the
+same switches as in the window. Under it, the **Files** section shows the same tree of the working
+folder as the [Files card](#the-files-card) in the window; click a file to open the preview panel. It
+works also in a new conversation once a folder is chosen. On a phone the conversation list, this box
+and the files are behind the ☰ button:
 
 ![On a phone](img/en/www-telefon.png)
 
@@ -289,8 +473,8 @@ diagram itself and gives you its link. It works in the app window and in the cha
 
 ![The model draws a diagram in ArchFlow](img/en/mcp.png)
 
-**In the chat** turn on the plug button next to the globe. The model needs the *tools* tag (e.g.
-qwen3, gemma4). Every tool use shows in the answer, e.g. "› used the tool: build_diagram (ArchFlow)".
+**In the chat** turn on **MCP servers** under *Access in this conversation* (the switch is greyed
+out until a server is on in Settings). The model needs the *tools* tag (e.g. qwen3, gemma4). Every tool use shows in the answer, e.g. "› used the tool: build_diagram (ArchFlow)".
 
 An example result of such a conversation in ArchFlow:
 
@@ -356,8 +540,8 @@ log in again).
 
 ![Chat settings](img/en/ustawienia-czat.png)
 
-- **MCP servers** (in the Chat card) — tools of other programs for the model (see
-  [MCP servers](#mcp-servers)).
+- **MCP servers** (in the Chat card) — tools of other programs for the model; it uses them once you
+  turn on the **MCP servers** switch in the chat (see [MCP servers](#mcp-servers)).
 - **Chat in the browser** — on/off, port, access from the home network with a password, the address
   and a QR code (see [Chat in the browser](#chat-in-the-browser)).
 - **Ollama environment variables** (lower on the same screen) — each with a short description.
@@ -438,8 +622,15 @@ searches you turn on yourself.
   certificate. Choose its file in the server's **Certificate (CA)** field (*Settings → Chat → MCP
   servers → Edit*). Only the public certificate, never the private key.
 
-- **The model shows code in the chat instead of saving it** — check that the folder bar is visible
-  (the folder is chosen) and that the model is tagged *tools*. Smaller models sometimes ignore the
-  instruction; then just say "save it".
+- **The model shows code in the chat instead of saving it** — check that **Working folder** is on
+  under *Access in this conversation* (the folder's path shows below it) and that the model is
+  tagged *tools*. Smaller models sometimes ignore the instruction; then just say "save it".
+
+- **The Console switch is greyed out** — turn on **Working folder** first; commands run only in it.
+  If it's still grey, the tooltip says why: usually `bubblewrap` is missing (`sudo apt install
+  bubblewrap`), see [Console](#console).
+
+- **A command stops after 2 minutes** — that's the limit for one command. Start development servers
+  and watchers yourself, outside the chat.
 
 Found a bug? [Report it on GitHub](https://github.com/cyryllo/LamaDeck/issues).

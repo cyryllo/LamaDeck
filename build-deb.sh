@@ -117,6 +117,8 @@ EOF
 #      app draws its sidebar/button icons from SVG shapes (QSvgRenderer).
 #      'python3-pyqt6.qtpdf' - also separate on Debian; the chat reads the text
 #      of attached PDF files with QtPdf.
+#      'bubblewrap' (since 1.5.0) - the sandbox for commands the chat model runs in the working
+#      folder ("Console"); without it the app never runs a model's command at all.
 # WHY: 'cyryllo-archive-keyring' as Depends (transition from the old GitHub Pages repository): the
 #      old source entry goes away only together with installing the new one. With Recommends,
 #      "apt-get upgrade" / --no-install-recommends would leave people with no source at all (no
@@ -130,7 +132,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: all
-Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl, cyryllo-archive-keyring
+Depends: python3, python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtpdf, python3-pyqt6.qtwebengine, python3-requests, pkexec, systemd, curl, bubblewrap, cyryllo-archive-keyring
 Replaces: ollama-manager
 Conflicts: ollama-manager
 Maintainer: Cyryl Sochacki <cyrylsochacki@gmail.com>

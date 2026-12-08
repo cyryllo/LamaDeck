@@ -95,6 +95,13 @@ if not tylko_katalog:
     # WHAT: okno "Dodaj ArchFlow" - gotowy wpis, bez Twojego tokenu (pole Certyfikat (CA) widać przy HTTP)
     okno_mcp = om.DialogSerwerMcp(dict(om.ARCHFLOW_MCP_HTTP), [], w, archflow=True)
     okno_mcp.show(); czekaj(500); zrzut(okno_mcp, "serwer-mcp"); okno_mcp.close()
+    # WHAT: okno zgody na polecenie z konsoli (1.5) - przykładowe polecenie, bez modelu
+    projekt = str(Path.home() / "Projekty" / "sklep")
+    zgoda = om.DialogPolecenia({"polecenie": "npm test", "katalog": projekt, "siec": False, "git": True,
+                                "regula": "npm test", "proste": True,   # WHY: przyciski reguł jak w programie
+                                "cel": {"pl": "Uruchamiam testy po zmianie w koszyku.",
+                                        "en": "Running the tests after the change in the cart."}[jezyk]}, w)
+    zgoda.show(); czekaj(500); zrzut(zgoda, "konsola-zgoda"); zgoda.close()
 
 if z_czatem and not tylko_katalog:
     w._przejdz("czat"); czekaj(3000)

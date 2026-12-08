@@ -17,10 +17,10 @@ everything runs on your LAN.
 **New here? The [user guide](docs/GUIDE.md) shows every screen with screenshots — what each feature
 does and how to turn it on** (also on the [project page](https://cyryllo.github.io/LamaDeck/guide/)).
 
-> **Status: 1.4 — stable.** Daily driver on my own setup. New in 1.4: Open WebUI is no longer part
-> of the app — the built-in chat (in the window and in the browser) does everything it was used for.
-> Have it installed from an older version? Settings offer an **Uninstall** button with a backup
-> first — see the [Roadmap](#roadmap).
+> **Status: 1.5 — stable.** Daily driver on my own setup. New in 1.5: a **console for the model** —
+> in the chat's working folder it runs commands (tests, builds, `git status`) and fixes its code
+> from the output, in a sandbox and only after you approve each command. The chat's icons became
+> switches in an "Access in this conversation" panel — see the [Roadmap](#roadmap).
 > [Bug reports and feedback](../../issues) are welcome. Project page: https://cyryllo.github.io/LamaDeck/
 
 ![LamaDeck — Dashboard](screenshots/lamadeck-dashboard.png)
@@ -34,6 +34,9 @@ does and how to turn it on** (also on the [project page](https://cyryllo.github.
   `install.sh` offers to install it via `apt` if it's missing
 - Ollama (if you don't have it, the app installs it with one click)
 - Optional: **uv** (for installing LiteLLM and SearXNG — the app installs it itself if needed)
+- Optional: **bubblewrap** (`bwrap`) for the chat's **Console** — the sandbox the model's commands
+  run in; without it the console is simply off. Debian/Ubuntu: `bubblewrap` (the `.deb` pulls it in,
+  `install.sh` offers it, the AppImage uses the system's one)
 - Optional: the **QtPdf** module for PDF attachments in the chat — included in the pip PyQt6;
   on Debian it's `python3-pyqt6.qtpdf` (`install.sh` offers it, the `.deb` pulls it in)
 - Optional: the **QtWebEngine** module (about 100 MB) for the "Page" view of the file preview in
@@ -196,27 +199,51 @@ fonts are bundled, so it looks the same everywhere).
   is needed, and nothing is stored on disk. The embedding model is chosen in Settings ("Chat"
   card); without one, a button there downloads the recommended multilingual
   `nomic-embed-text-v2-moe`
-- **Web search with sources**: the globe button next to the paperclip (shown once a results
-  source is chosen in Settings) turns it on. The model writes 1–3 search queries, the app searches,
+- **Access in this conversation**: switches in the left column — **Internet**, **Working folder**,
+  **Console**, **MCP servers** — decide what the model may do besides talking. They're saved with
+  the conversation; a new conversation starts with everything off. **New project...** starts a
+  named conversation with a folder and access set up at once; projects are marked with a folder
+  icon in the conversation list
+- **Project memory** (1.5): a short `AGENTS.md` in the working folder — decisions, structure, to-do,
+  history. LamaDeck gives it to the model with every answer, so a new conversation picks up where the
+  last one ended; the model keeps it up to date, and **Summarize** writes a new version from the
+  conversation for you to approve
+- **Web search with sources**: the **Internet** switch turns it on (once a results source is chosen
+  in Settings) — and the model searches **only when the question needs it**: a model tagged *tools*
+  decides itself (a `web_search` tool), others first say whether a search is needed. Then it writes
+  1–3 search queries, the app searches,
   reads up to 5 pages, picks the passages that match the question (with the embedding model) and
   the answer cites them as [1], [2]… with clickable sources below. Works with any model, no tool
   calling needed. Results come from **SearXNG** — installed with one click on this computer, no
   account — or your own SearXNG server, or Ollama's web search (free ollama.com account). Off by
   default: queries go to the internet only when you switch it on
-- **Working folder**: the folder button lets the model browse, read and search the files of a
-  folder you choose and change them — every write shows a preview of the change and needs your
-  approval (once, for the session, or always for that folder). The model can't leave the folder,
-  delete files or run commands. Needs a model tagged *tools* (qwen3, gemma4…). The files it saved
-  are listed under the answer; click one to open a **preview** next to the conversation — the code
-  with line numbers, the changes, or the page itself (a web page or a game, as in a browser) — that
-  refreshes by itself whenever the model saves the file again
+- **Working folder**: the model browses, reads and searches the files of a folder you choose and
+  changes them — every write shows a preview of the change and needs your approval (once, for the
+  session, or always for that folder). The model can't leave the folder or delete files. Needs a
+  model tagged *tools* (qwen3, gemma4…). The **Files** card next to the conversation shows the
+  folder as a tree (files the model saved in this conversation have a dot); the files it saved are
+  also listed under the answer. Click one to open a **preview** next to the conversation — the code
+  with line numbers, the changes, the page itself (a web page or a game, as in a browser), a
+  picture or a formatted Markdown file (with clickable checkboxes) — that
+  refreshes by itself whenever the model saves the file again. The code view is also an editor:
+  fix something yourself and **Save** (Ctrl+S)
+- **Console** (1.5): in the working folder the model runs commands — the tests, a build,
+  `git status`, a script — and fixes its code from the output. **Every command needs your approval**
+  (unless it's on your list of commands allowed without asking — see below; a warning when the folder
+  isn't in git). Commands run
+  in a **bubblewrap sandbox**: only the working folder is writable, the rest of your home folder
+  (SSH keys, passwords, other projects) and the desktop session are out of reach, network only with
+  the Internet switch, 2-minute limit, **Stop** kills it. Each command shows as a step in the answer
+  with **show output** — a code block that unfolds right in the conversation. Read-only commands (`ls`, `git status`, `git diff`…) run without asking, and
+  in *Settings → Chat → Console* you keep your own lists of commands allowed without asking and
+  always blocked — the approval window adds to them (**Always allow** / **Block**)
 - **Links in a question**: paste a link and the app downloads the page itself — straight from
   your computer, no account — and adds its text to the question (a PDF link works too; long
   pages go through excerpt search). Pages that only load with JavaScript are reported as such
 - **Conversations are saved automatically** after every answer, one JSON file each in
   `~/.local/share/LamaDeck/czaty/` — only on your computer, untouched by updates and
-  uninstalling. A list on the left opens, searches (titles and content), renames, exports to
-  Markdown (`.md`) and deletes them;
+  uninstalling. The list in the sidebar, under *Chat*, opens, searches (titles and content),
+  renames, exports to Markdown (`.md`) and deletes them;
   pictures are saved too, large files have to be attached again to keep searching them
 - Also opens straight from the tray panel ("Open chat")
 
@@ -226,7 +253,8 @@ fonts are bundled, so it looks the same everywhere).
 - The same chat in your web browser — the same models and the same saved conversations — at
   `http://localhost:11500`; start at the computer, carry on from your phone. Answers as they're
   written, web search, links, attachments (paperclip, drag and drop, pasted screenshots), the
-  working folder with the approval window, saved files and the file preview
+  working folder and console with the approval windows (the "Access in this conversation" switches
+  are in the side panel — on a phone in the menu), saved files and the file preview
 - *Settings → Chat in the browser*: on/off, port, access from the home network, the address and a
   **QR code** for your phone. **Open in the browser** on the Chat screen opens the current
   conversation
@@ -248,7 +276,7 @@ fonts are bundled, so it looks the same everywhere).
   computer (e.g. `npx -y …`); **Test connection** shows the number of tools
 - HTTPS: certificates trusted by your system work right away (also in the AppImage); for a server
   with its own certificate choose its file in the **Certificate (CA)** field
-- The plug button in the chat turns the tools on; every tool use shows in the answer. Asks before
+- The **MCP servers** switch in the chat turns the tools on; every tool use shows in the answer. Asks before
   tools that delete (or before every tool that changes something — your choice); read-only tools
   never ask. Works in the window and in the chat in the browser
 - No new dependencies: the MCP client uses `requests` and the standard library
@@ -316,10 +344,10 @@ fonts are bundled, so it looks the same everywhere).
   themselves); 1.3.4: Stop doesn't freeze the window, "Stop and send" adds instructions mid-answer
 - [x] **1.4** — Open WebUI removed: the built-in chat replaces it; existing installs get an
   "Uninstall" button with a backup first
+- [x] **1.5** — console for the model: commands in the working folder, in a sandbox, each one
+  approved; an "Access in this conversation" panel instead of icons; "New project..."
 
-**Next — 1.5:** a console for the model — it runs commands (tests, builds, `git status`) in the
-chat's working folder, in a sandbox, and only after you approve each one. Ideas and wishes are
-welcome in the [issues](../../issues).
+**Next:** polishing from everyday use. Ideas and wishes are welcome in the [issues](../../issues).
 
 ## Notes
 

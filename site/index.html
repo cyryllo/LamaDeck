@@ -27,7 +27,7 @@
 
 <main>
   <div class="wrap intro">
-    <span class="status">Version 1.4 · free and open source (GPL-3.0)</span>
+    <span class="status">Version 1.5 · free and open source (GPL-3.0)</span>
     <h1>A control panel for your local AI stack</h1>
     <p class="lead">LamaDeck is a desktop app for KDE that runs Ollama on every computer in your
       home network, joins all their models behind one address for VS Code and other tools, and
@@ -102,9 +102,17 @@
           <li><strong>Working folder</strong>: the model reads and searches the files of a folder you
             choose and changes them only with your approval, with a preview of every change. Click
             a saved file to see it next to the conversation - a web page or a game runs right there
-            and reloads whenever the model saves it again.</li>
-          <li><strong>Web search with sources</strong>: one click on the globe button, the model
-            writes the queries, the app reads the pages and the answer cites them as [1], [2].
+            and reloads whenever the model saves it again. The code view is an editor too: fix
+            something yourself and save.</li>
+          <li><strong>Console for the model</strong>: in the working folder the model can also run
+            commands - tests, builds, git, scripts - and fix its code from the output. You approve
+            every command; it runs in a sandbox that can write only to that folder and doesn't see
+            the rest of your home folder.</li>
+          <li><strong>Access per conversation</strong>: switches for Internet, working folder,
+            console and MCP servers, saved with the conversation. "New project..." sets them all up
+            at once.</li>
+          <li><strong>Web search with sources</strong>: turn on Internet, the model writes the
+            queries, the app reads the pages and the answer cites them as [1], [2].
             Results from SearXNG installed with one click, no account.</li>
           <li><strong>Speed of every answer</strong>, measured by Ollama: generation and prompt
             processing in tokens per second.</li>
@@ -132,7 +140,7 @@
             the same saved conversations as in the window. Start at the computer, carry on from the
             sofa.</li>
           <li>Everything from the window: answers as they're written, web search with sources,
-            attachments, and the working folder with approval, saved files and the live preview.</li>
+            attachments, the working folder and the console with approval, saved files and the live preview.</li>
           <li>Off by default and only on this computer. Your home network only after you turn it on,
             with a password - the settings show a QR code for the phone.</li>
           <li>No accounts, no database, no extra service: a small web server inside the app.</li>
@@ -254,7 +262,7 @@ cd LamaDeck
               adds instructions while the model is still working</li>
           </ul>
         </div>
-        <div class="milestone now">
+        <div class="milestone">
           <h3>1.4 · done: one chat instead of two</h3>
           <ul>
             <li><span class="done">1.4.0:</span> Open WebUI removed - the built-in chat replaces it;
@@ -262,10 +270,18 @@ cd LamaDeck
               its data first</li>
           </ul>
         </div>
+        <div class="milestone now">
+          <h3>1.5 · done: a console for the model</h3>
+          <ul>
+            <li><span class="done">1.5.0:</span> the model runs commands in the working folder -
+              tests, builds, git - each one approved, in a sandbox (bubblewrap) with network only
+              when Internet is on; an "Access in this conversation" panel with switches and
+              "New project..."; in the window and in the browser</li>
+          </ul>
+        </div>
         <div class="milestone">
-          <h3>Next: 1.5 · a console for the model</h3>
-          <p>The model runs commands in the chat's working folder, inside a sandbox (bubblewrap),
-            and you approve every command. Ideas and wishes are welcome in the
+          <h3>Next</h3>
+          <p>Polishing from everyday use. Ideas and wishes are welcome in the
             <a href="https://github.com/cyryllo/LamaDeck/issues">issues</a>.</p>
         </div>
       </div>

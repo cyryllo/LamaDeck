@@ -98,12 +98,42 @@ select:focus, input:focus, textarea:focus { border-color: var(--akcent); }
 .rozmowa-poz.wybrana { background: var(--akcent-ciemny); border-color: var(--akcent); }
 .rozmowa-poz .tytul { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; }
 .rozmowa-poz .opis { color: var(--wyciszony); font-size: 12px; }
+.rozmowa-poz .rodzaj { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -1px; color: var(--wyciszony); }
+.rozmowa-poz .rodzaj.projekt { color: var(--uwaga); }
+.rozmowa-poz .rodzaj svg { width: 100%; height: 100%; display: block; }
 .rozmowa-poz .wiecej {
   position: absolute; right: 4px; top: 6px; width: 28px; height: 28px; border: none; border-radius: 6px;
   background: transparent; color: var(--wyciszony); cursor: pointer; font-size: 18px; line-height: 1;
 }
 .rozmowa-poz .wiecej:hover { background: var(--karta); color: var(--tekst); }
 .pusto { color: var(--wyciszony); font-size: 13px; padding: 8px 4px; }
+/* --- Dostęp w tej rozmowie (pasek boczny, od 1.5.0) --- */
+.dostep {
+  display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--karta-ramka); border-radius: 8px;
+  background: var(--tlo);
+}
+.dostep h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--wyciszony); }
+.dostep .przelacznik { display: flex; justify-content: space-between; flex-direction: row-reverse; }
+.dostep .przelacznik input:checked { background: var(--uwaga); }  /* jak w programie - bursztynowe */
+.wybor-katalogu { display: grid; gap: 4px; font-size: 13px; }
+/* --- Pliki katalogu roboczego (pasek boczny, od 1.5.0) --- */
+.pliki { display: grid; gap: 4px; min-height: 0; }
+.pliki-gora { display: flex; align-items: baseline; gap: 8px; }
+.pliki-gora h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--wyciszony); }
+.pliki-gora .mono { font-size: 11px; color: var(--wyciszony); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drzewo { max-height: 32vh; overflow-y: auto; display: grid; align-content: start; }
+.drzewo .plik {
+  display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; border: none; border-radius: 5px;
+  background: transparent; color: var(--tekst); font-size: 13px; text-align: left; cursor: pointer; padding-right: 6px;
+}
+.drzewo .plik:hover { background: var(--wiersz); }
+.drzewo .plik.wybrany { background: var(--akcent-ciemny); }
+.drzewo .strzalka { width: 12px; flex: none; color: var(--wyciszony); font-size: 10px; }
+.drzewo .nazwa { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drzewo .nowy { color: var(--ok); }
+.drzewo .zmieniony { color: var(--uwaga); }
+.drzewo .znacznik { font-size: 9px; }
+.dostep select { width: 100%; padding: 4px 8px; font-size: 13px; }
 .stopka { color: var(--wyciszony); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
 .stopka button { background: none; border: none; color: var(--akcent); cursor: pointer; padding: 0; font-size: 12px; }
 
@@ -164,6 +194,9 @@ select:focus, input:focus, textarea:focus { border-color: var(--akcent); }
 .zalaczniki { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .zalacznik { font-size: 12px; color: var(--wyciszony); border: 1px solid var(--ramka); border-radius: 999px; padding: 1px 10px; white-space: normal; }
 .stan { color: var(--wyciszony); font-style: italic; }
+.wynik-polecenia { margin: 2px 0 8px; font-style: normal; }
+.wynik-polecenia summary { cursor: pointer; color: var(--akcent); font-style: italic; }
+.wynik-polecenia pre { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tekst); font-style: normal; }
 .mysl { margin: 0 0 10px; color: var(--wyciszony); font-size: 13px; }
 .mysl summary { cursor: pointer; font-weight: 600; }
 .mysl div { white-space: pre-wrap; margin-top: 6px; }
@@ -203,7 +236,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--akcent); }
   background: var(--karta); border: 1px solid var(--ramka); border-radius: 8px; padding: 8px 14px; font-size: 13px;
 }
 
-/* --- Załączniki i katalog roboczy nad polem pytania --- */
+/* --- Załączniki nad polem pytania --- */
 .chipy { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 20px 0; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
@@ -211,16 +244,6 @@ select:focus, input:focus, textarea:focus { border-color: var(--akcent); }
   background: var(--wiersz); overflow-wrap: anywhere;
 }
 .chip.blad { color: var(--blad); border-color: var(--blad); }
-.ramka-katalogu {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 20px 0; padding: 6px 6px 6px 12px;
-  border: 1px solid var(--karta-ramka); border-radius: 8px; font-size: 13px; background: var(--karta);
-}
-.ramka-katalogu select { padding: 4px 8px; font-size: 13px; margin-left: auto; }
-.sciezka-katalogu { overflow-wrap: anywhere; }
-.ikona-w-tekscie { display: inline-grid; color: var(--wyciszony); }
-.ikona-w-tekscie svg { width: 16px; height: 16px; }
-.menu button.wybrana { color: var(--akcent); }
-.menu-uwaga { margin: 6px 10px 4px; color: var(--wyciszony); font-size: 12px; max-width: 280px; }
 .zapisane { margin-top: 10px; font-size: 14px; }
 .zapisane b { font-weight: 600; color: var(--wyciszony); }
 .link-pliku { background: none; border: none; padding: 0; color: var(--akcent); cursor: pointer; text-decoration: underline; font: inherit; }
@@ -263,6 +286,17 @@ select:focus, input:focus, textarea:focus { border-color: var(--akcent); }
 .kod-pliku { margin: 0; overflow: auto; padding: 10px 12px; background: var(--kod); border-radius: 8px; font-size: 12.5px; }
 .podglad-tresc .roznica { min-height: 0; }
 /* WHY: strona z katalogu ma własne kolory - jak w przeglądarce, na jej własnym tle */
+/* Pamięć projektu (AGENTS.md) - jedna linia i mały półprzezroczysty przycisk w kolorze przełączników dostępu */
+.pamiec-linia { display: flex; align-items: center; gap: 6px; margin: 1px 0 0 2px; color: var(--wyciszony); font-size: 11px; font-family: "JetBrains Mono", monospace; }
+.pamiec-linia span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podsumuj { height: 18px; padding: 0 7px; border-radius: 9px; border: 1px solid rgba(240, 180, 83, 0.45); background: rgba(240, 180, 83, 0.18);
+  color: var(--uwaga); font: 600 10.5px Inter, system-ui, sans-serif; cursor: pointer; flex: none; }
+.podsumuj:hover:not(:disabled) { background: rgba(240, 180, 83, 0.28); }
+.podsumuj:disabled { opacity: .45; cursor: default; }
+.markdown-pliku { overflow-y: auto; border: 1px solid var(--karta-ramka); background: var(--kod); padding: 12px 16px; cursor: default; }
+.markdown-pliku input[type="checkbox"]:not(:disabled) { cursor: pointer; }
+.obraz-podgladu { display: flex; align-items: center; justify-content: center; overflow: auto; border: 1px solid var(--karta-ramka); border-radius: 8px; background: var(--kod); padding: 8px; }
+.obraz-podgladu img { max-width: 100%; max-height: 100%; object-fit: contain; }
 iframe.strona { border: 1px solid var(--karta-ramka); border-radius: 8px; background: var(--strona); width: 100%; height: 100%; }
 @media (max-width: 1100px) {
   .podglad { position: fixed; inset: 0; z-index: 35; flex: none; border-left: none; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
@@ -289,6 +323,16 @@ iframe.strona { border: 1px solid var(--karta-ramka); border-radius: 8px; backgr
           kilka liter szerokości - teraz zajmuje cały wiersz, a przyciski i "Wyślij" są pod nim */
   .pole textarea { order: -1; flex-basis: 100%; }
   .pole .przycisk.glowny { margin-left: auto; }
-  .uwaga-czatu, .chipy, .ramka-katalogu { margin-left: 16px; margin-right: 16px; }
+  .uwaga-czatu, .chipy { margin-left: 16px; margin-right: 16px; }
   .uklad.z-podgladem .pasek { display: flex; }
 }
+/* --- Edytor pliku w panelu podglądu (od 1.5.0) --- */
+.edytor-pliku {
+  flex: 1; min-height: 120px; width: 100%; box-sizing: border-box; resize: none; margin: 0; padding: 10px 12px;
+  background: var(--kod); color: var(--tekst); border: 1px solid var(--karta-ramka); border-radius: 8px;
+  font-family: "JetBrains Mono", monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; overflow: auto; tab-size: 4;
+}
+.edytor-pliku:focus { outline: none; border-color: var(--akcent); }
+.podglad-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.podglad-info span { flex: 1; }
+.przycisk.maly { padding: 4px 12px; font-size: 12.5px; }

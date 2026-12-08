@@ -103,10 +103,15 @@ sam model na inny komputer) i przycisk usuwania.
 Czat z dowolnym modelem na dowolnym hoście, prosto z Ollamy — z plikami, internetem i narzędziami.
 Router nie jest do niego potrzebny.
 
+**Ekran:** gdy ekran Czat jest otwarty, zapisane rozmowy są w głównym pasku bocznym, pod pozycją
+**Czat** (patrz [Rozmowy](#rozmowy) niżej). Obok jest kolumna czatu: u góry karta modelu, pod nią
+karta **Pliki** z katalogiem roboczym (patrz [Katalog roboczy](#katalog-roboczy)). Resztę okna
+zajmuje sama rozmowa.
+
 **Podstawy:**
 
-- Model wybierasz w karcie u góry po lewej (nad listą rozmów). Tagi pod nim mówią, co potrafi: *zdjęcia*, *myślenie*, *narzędzia*,
-  i czy jest już *w pamięci*.
+- Model wybierasz w karcie u góry kolumny czatu. Linia pod nim podaje jego rozmiar i host, a tagi
+  mówią, co potrafi: *zdjęcia*, *myślenie*, *narzędzia*, i czy jest już *w pamięci*.
 - **Enter** wysyła, **Shift+Enter** to nowa linia. Gdy model pisze, **Wyślij** zmienia się
   w **Zatrzymaj**.
 - **Dopisek w trakcie odpowiedzi:** gdy model myśli albo pisze, a Ty wpiszesz nową wiadomość,
@@ -114,15 +119,39 @@ Router nie jest do niego potrzebny.
   zaraz potem — wygodne, gdy model za długo myśli albo idzie w złą stronę. To, co zdążył napisać,
   zostaje w rozmowie jako przerwane; jeśli tylko myślał, pusta odpowiedź znika. Tak samo działa
   czat w przeglądarce.
-- Pod każdą odpowiedzią: tokeny na sekundę, liczba tokenów i czas. Ta karta pokazuje szczegóły
-  i **Kontekst** — ile pamięci rozmowy modelu jest już zajęte. Od 80% pojawia się ostrzeżenie;
-  wtedy zacznij **Nową rozmowę**.
+- Każda odpowiedź podaje tokeny na sekundę, liczbę tokenów i czas. W karcie modelu jest jedna linia
+  **Ostatnia odpowiedź: 15.1 tok/s · 20.6 s** — po najechaniu na nią zobaczysz generowanie,
+  przetwarzanie pytania, tokeny i czas całkowity. Pasek **Kontekst** nad nią pokazuje, ile pamięci
+  rozmowy modelu jest już zajęte. Od 80% pojawia się ostrzeżenie; wtedy zacznij **Nową rozmowę**.
 - **Myślenie modelu** włącza albo wyłącza rozumowanie w modelach, które myślą przed odpowiedzią
   (qwen3, gemma4…) — wyłączone daje krótką odpowiedź w ułamku sekundy. **Pokazuj rozumowanie**
   pokazuje je w rozmowie.
 - Ikony przy odpowiedzi: **kopiuj** odpowiedź, **wygeneruj ponownie** (modelem wybranym teraz —
   wygodne do porównywania modeli) i **popraw** ostatnie pytanie. Ikona nad blokiem kodu kopiuje sam
   kod.
+- Pod polem pytania są tylko spinacz (załączniki) i **Wyślij**.
+
+**Dostęp w tej rozmowie** — w karcie modelu, pod wyborem modelu i przełącznikami *Myślenie modelu*
+/ *Pokazuj rozumowanie*, są przełączniki tego, co model może poza samą rozmową (włączony
+przełącznik jest bursztynowy):
+
+- **Internet** — wyszukiwanie w internecie w odpowiedziach (patrz niżej) i dostęp do sieci dla
+  poleceń w konsoli. Jeden przełącznik do obu.
+- **Katalog roboczy** — model pracuje na plikach wybranego katalogu (patrz
+  [Katalog roboczy](#katalog-roboczy)). Włączenie otwiera wybór folderu; potem karta **Pliki**
+  niżej pokazuje ścieżkę katalogu, przycisk z folderem (inny katalog), **Zapis: … ▾** i pliki
+  katalogu.
+- **Konsola** — model uruchamia polecenia w katalogu roboczym (patrz [Konsola](#konsola)). Działa
+  tylko z katalogiem roboczym i gdy działa piaskownica; inaczej jest wyszarzona, a dymek mówi
+  dlaczego.
+- **Serwery MCP** — narzędzia innych programów (patrz [Serwery MCP](#serwery-mcp)). Wyszarzone,
+  dopóki nie włączysz serwera w Ustawieniach.
+- **Pamięć projektu** — model pamięta projekt między rozmowami (patrz
+  [Pamięć projektu](#pamięć-projektu-agentsmd)). Działa z katalogiem roboczym, domyślnie włączona.
+
+Przełączniki zapisują się razem z rozmową: gdy otworzysz starszą rozmowę, wracają jej katalog
+i przełączniki. **Nowa rozmowa** zaczyna ze wszystkim wyłączonym. Po najechaniu na przełącznik
+zobaczysz, co robi. Gdy okno jest niskie, karta modelu się przewija.
 
 **Załączniki** — przycisk ze spinaczem, przeciągnięcie pliku na okno albo **Ctrl+V** ze zrzutem
 ekranu:
@@ -142,20 +171,28 @@ ekranu:
    komputerze** i naciśnij **Zainstaluj** (kilka minut, bez hasła). Albo wybierz własny serwer
    SearXNG, albo **Ollamę** z kluczem API z darmowego konta na ollama.com.
 2. **Sprawdź wyszukiwanie** pokaże, czy działa.
-3. W czacie kliknij przycisk z **globusem** obok spinacza — podświetli się na niebiesko. Od teraz
-   każde pytanie jest szukane w internecie, dopóki nie klikniesz go ponownie.
+3. W czacie włącz **Internet** w *Dostęp w tej rozmowie*. Od teraz model może szukać w internecie
+   w tej rozmowie, dopóki go nie wyłączysz.
 
-Model pisze 1–3 zapytania, LamaDeck czyta do 5 stron, wybiera fragmenty pasujące do pytania,
+**Szuka tylko wtedy, gdy pytanie tego wymaga.** Model z tagiem *narzędzia* (qwen3, gemma4…) sam
+decyduje i szuka tylko tego, czego pewnie nie wie — wiadomości, wersji, cen, dokumentacji; każde
+wyszukiwanie widać jako krok „› szukał w internecie: …”. Inne modele najpierw układają zapytania
+i mówią, kiedy szukać nie trzeba (powitanie, pytanie o kod) — wtedy nic nie idzie do wyszukiwarki.
+Gdy szuka: model pisze 1–3 zapytania, LamaDeck czyta do 5 stron, wybiera fragmenty pasujące do pytania,
 a odpowiedź ma pod spodem listę klikalnych źródeł. W dymku widać, co program właśnie robi.
 
-Przycisk z folderem obok globusa włącza **katalog roboczy** — patrz następny rozdział. Przycisk
-z **wtyczką** (widać go, gdy w Ustawieniach jest włączony serwer MCP) daje modelowi narzędzia innych
-programów — patrz [Serwery MCP](#serwery-mcp). **Otwórz w przeglądarce** u góry ekranu otwiera
-bieżącą rozmowę w [czacie w przeglądarce](#czat-w-przeglądarce).
+**Otwórz w przeglądarce** u góry ekranu otwiera bieżącą rozmowę w
+[czacie w przeglądarce](#czat-w-przeglądarce). **Nowy projekt...** obok **Nowa rozmowa** zaczyna
+rozmowę od razu przygotowaną do pracy nad projektem (patrz [Katalog roboczy](#katalog-roboczy)).
 
-**Rozmowy** zapisują się same po każdej odpowiedzi (tylko na tym komputerze). Lista po lewej je
-otwiera i przeszukuje tytuły oraz treść. Prawy klik na rozmowie: **Zmień nazwę** (też dwuklik
-albo F2), **Eksportuj do Markdown** albo **Usuń rozmowę**.
+### Rozmowy
+
+Rozmowy zapisują się same po każdej odpowiedzi (tylko na tym komputerze). Gdy ekran Czat jest
+otwarty, główny pasek boczny pokazuje je pod pozycją **Czat**: pole **Szukaj w rozmowach...**
+(przeszukuje tytuły i treść) i listę — w każdej pozycji tytuł, a pod nim data i model. Kliknięcie
+otwiera rozmowę. Prawy klik na rozmowie: **Zmień nazwę** (też dwuklik albo F2), **Eksportuj do
+Markdown** albo **Usuń rozmowę** (też klawisz Delete). Po najechaniu na listę zobaczysz, gdzie
+rozmowy są zapisane. Na pozostałych ekranach pasek boczny wygląda zwyczajnie.
 
 ## Katalog roboczy
 
@@ -167,25 +204,87 @@ podpowie, żeby wybrać taki, który to umie.
 
 **Jak z tego korzystać:**
 
-1. W czacie kliknij przycisk z **folderem** obok globusa i wybierz katalog (np. projekt). Pasek nad
-   polem wiadomości go pokazuje, razem z tym, czy zapis wymaga Twojej zgody; ✕ na nim zamyka
-   katalog.
+1. W czacie włącz **Katalog roboczy** w *Dostęp w tej rozmowie* i wybierz katalog (np. projekt)
+   — albo naciśnij **Wybierz katalog...** w karcie **Pliki**. Karta pokaże wtedy katalog (patrz
+   [Karta Pliki](#karta-pliki) niżej). Wyłączenie przełącznika zamyka katalog.
 2. Pytaj zwyczajnie: „co robi ten projekt?”, „dodaj przycisk do index.html”, „napisz grę Tetris
    w jednym pliku HTML”. Gdy prosisz o **napisanie, utworzenie albo zmianę** czegoś, model sam
    zapisuje wynik do pliku w katalogu — nie musisz mówić „zapisz”. W czacie tylko napisze, jakie
    pliki zapisał.
 3. Każdy krok widać w odpowiedzi: „› przejrzał katalog roboczy”, „› przeczytał plik: index.html”,
    „› zmienił plik: index.html”. Pod odpowiedzią **Zapisane pliki** wypisują, co model zapisał.
-4. Kliknij zapisany plik, a obok rozmowy otworzy się **podgląd** (lewa kolumna chowa się na ten czas,
-   ✕ ją przywraca; granicę między rozmową a podglądem możesz przeciągnąć). Trzy widoki: **Kod**
-   (z numerami linii), **Zmiany** (co model zmienił w tej sesji) i **Strona** (strona WWW albo gra
-   pokazana tak jak w przeglądarce). Podgląd odświeża się sam, gdy model znów zapisze plik. Przycisk
-   ze strzałką otwiera plik w domyślnym programie.
+4. Kliknij zapisany plik (albo dowolny plik w karcie **Pliki**), a obok rozmowy otworzy się
+   **podgląd**: rozmowa zwęża się do mniej więcej połowy miejsca (granicę między rozmową a podglądem
+   możesz przeciągnąć), a ✕ zamyka podgląd. Plik otwiera się zawsze w widoku **Kod** (z numerami
+   linii); **Zmiany** pokazują, co model zmienił w tej sesji, **Strona** (tylko dla `.html` i `.svg`,
+   po kliknięciu) pokazuje stronę WWW albo grę tak jak w przeglądarce, a **Obraz** pokazuje zdjęcie
+   (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`…) zmniejszone do panelu, z wymiarami w pikselach —
+   zdjęcia otwierają się od razu jako **Obraz**. Pliki Markdown (`.md`) otwierają się jako
+   **Markdown** — nagłówki, listy, tabele, kod i obrazki z katalogu; linki do innych plików
+   otwierają je w podglądzie, a pola wyboru list zadań (`- [ ]`) zaznaczasz i odznaczasz
+   kliknięciem (potem **Zapisz**). Podgląd odświeża się sam, gdy model znów zapisze plik. Przycisk ze strzałką otwiera plik w domyślnym programie.
+5. **Kod** to edytor: popraw coś sam i kliknij **Zapisz** (albo Ctrl+S). Do zapisu nagłówek mówi
+   „Niezapisane zmiany”. Jeśli w trakcie Twojej edycji model zmieni plik, Twoje poprawki zostają, a
+   uwaga o tym mówi — **Zapisz** nadpisze wtedy wersję modelu, **Wczytaj z dysku** porzuci Twoje
+   poprawki. Zamknięcie podglądu, otwarcie innego pliku albo innej rozmowy z niezapisanymi
+   zmianami najpierw pyta. Pliki ponad 2 MB i pliki, które nie są tekstem UTF-8, są tylko do
+   podglądu. Plik z końcami linii Windows (CRLF) je zachowuje.
 
    ![Podgląd pliku](img/pl/podglad.png)
 
    **Strona** potrzebuje modułu QtWebEngine (jest w `.deb` i w AppImage; `install.sh` go instaluje
    albo proponuje). Bez niego **Strona** otwiera plik w przeglądarce.
+
+### Karta Pliki
+
+Karta **Pliki** w kolumnie czatu, pod kartą modelu, pokazuje katalog roboczy otwartej rozmowy:
+
+- nagłówek **Pliki** ze ścieżką katalogu, przyciskiem z folderem (wybiera inny katalog) i
+  przyciskiem odświeżania,
+- **Zapis: … ▾** pokazuje i zmienia, czy zapis w tym katalogu wymaga Twojej zgody (patrz niżej),
+- drzewo katalogu: najpierw katalogi, potem pliki, alfabetycznie. Pomijane jest to samo co dla
+  modelu (`.git`, `node_modules`, `venv`, pliki ukryte…). Kliknięcie katalogu go rozwija albo
+  zwija; kliknięcie pliku otwiera go w podglądzie po prawej (**Kod**, a gdy pasują także **Zmiany** / **Strona** / **Obraz**) —
+  **Kod** to też edytor (**Zapisz** / Ctrl+S).
+- Prawy klik na pliku albo folderze: **Zmień nazwę...** (też F2) i **Usuń...** (też klawisz Delete).
+  Usuwanie najpierw pyta i przenosi do kosza systemu, więc da się to odzyskać.
+- Pliki zapisane przez model w tej rozmowie mają kropkę: bursztynowa = zmieniony, zielona = nowy
+  (dymek mówi który).
+
+Drzewo odświeża się samo — po każdym kroku modelu, po zakończeniu odpowiedzi i co kilka sekund, więc
+widać też pliki dodane np. poleceniem w konsoli. Bez katalogu roboczego karta pokazuje krótką
+podpowiedź i przycisk **Wybierz katalog...**.
+
+### Nowy projekt
+
+**Nowy projekt...** (obok **Nowa rozmowa** u góry ekranu Czat) ustawia wszystko w jednym okienku:
+**Nazwa projektu** (nazwa folderu, jeśli nie wpiszesz własnej), **Katalog roboczy** (**Wybierz...**),
+**Zapis plików** oraz przełączniki **Internet**, **Konsola**, **Serwery MCP** i **Pamięć projektu (AGENTS.md)**.
+**Rozpocznij** otwiera
+nową rozmowę z tymi ustawieniami i od razu zapisuje ją pod nazwą projektu, **Anuluj** niczego nie
+zmienia. Wszystko zmienisz później w *Dostęp w tej rozmowie*.
+
+Na liście rozmów w pasku bocznym projekty (rozmowy z katalogiem roboczym) mają bursztynową ikonę
+folderu, a zwykłe czaty szary dymek; dymek nad projektem pokazuje jego katalog. Czat w przeglądarce
+oznacza je tak samo.
+
+### Pamięć projektu (AGENTS.md)
+
+Model nie pamięta wcześniejszych rozmów. Pamięć projektu to krótki plik `AGENTS.md` w katalogu
+roboczym — czym jest projekt, ustalenia, struktura, co zostało do zrobienia, krótka historia:
+
+- **LamaDeck czyta go za model** przy każdej odpowiedzi (pierwsze 12 tys. znaków; resztę dłuższego
+  pliku model przeczyta sam). Nowa rozmowa w tym samym katalogu zaczyna ze wszystkim, co ustaliły
+  poprzednie. Nazwy `AGENTS.md` szukają też inne narzędzia dla programistów.
+- **Model sam go uzupełnia** po ważniejszej pracy — w odpowiedzi widać krok „› zaktualizował pamięć
+  projektu: AGENTS.md”. Jak każdy zapis, wymaga Twojej zgody.
+- **Podsumuj** (mały przycisk pod przełącznikiem, obok „AGENTS.md · 2,4 KB”) działa także wtedy, gdy
+  model zapomniał: model pisze nową wersję z tej rozmowy, a okno pokazuje zmianę — **Zapisz**,
+  **Popraw** (nowa wersja otwiera się w edytorze po prawej, poprawiasz ją i zapisujesz) albo **Odrzuć**.
+
+Przełącznik **Pamięć projektu** jest w *Dostęp w tej rozmowie*; jest włączony zawsze, gdy rozmowa ma
+katalog roboczy, i zapisuje się razem z rozmową. W drzewie plików `AGENTS.md` ma bursztynową ikonę.
+Czat w przeglądarce ma ten sam przełącznik i **Podsumuj**.
 
 **Każdy zapis wymaga Twojej zgody.** Zanim cokolwiek zostanie zapisane, okienko pokazuje dokładnie,
 co się zmieni (dodane linie na zielono, usunięte na czerwono):
@@ -203,21 +302,93 @@ co się zmieni (dodane linie na zielono, usunięte na czerwono):
 - *Ustawienia → Czat → Zapis w katalogu roboczym* ustawia zachowanie dla każdego nowego katalogu:
   **Pytaj za każdym razem** (domyślnie), **Pytaj raz na sesję** (pierwsza zgoda przepuszcza kolejne
   zapisy do zamknięcia LamaDeck) albo **Zezwalaj zawsze**.
-- Konkretny projekt może mieć własny wybór: kliknij **Zapis: … ▾** na pasku katalogu i wybierz
+- Konkretny projekt może mieć własny wybór: kliknij **Zapis: … ▾** w karcie **Pliki** i wybierz
   jedną z tych samych opcji albo **Jak w Ustawieniach**. Wybór projektu wygrywa z domyślnym — możesz
   więc np. wszędzie zezwalać, a w jednym ważnym projekcie dalej pytać.
 
 **Warto wiedzieć:**
 
-- Model nie wyjdzie poza wybrany katalog (także przez `..` ani link symboliczny), nie usuwa plików
-  i nie uruchamia poleceń. Na jedno pytanie ma najwyżej 25 kroków. Katalogi ukryte oraz takie jak
-  `.git`, `node_modules` czy `venv` są pomijane.
+- Model nie wyjdzie poza wybrany katalog (także przez `..` ani link symboliczny) i nie usuwa plików.
+  Polecenia uruchamia tylko z włączoną [Konsolą](#konsola). Na jedno pytanie ma najwyżej 25 kroków.
+  Katalogi ukryte oraz takie jak `.git`, `node_modules` czy `venv` są pomijane.
 - Zapis długiego pliku (całej gry, długiej strony) na wolniejszym sprzęcie trwa nawet kilka minut:
   model musi wygenerować cały plik, zanim cokolwiek się pojawi. Dymek mówi, że model wciąż pracuje,
   i liczy sekundy; potem pojawia się okienko zgody.
-- Przy pracy na plikach wyłącz globus, chyba że naprawdę chcesz szukać w internecie — wyniki
-  wyszukiwania zajmują dużą część kontekstu modelu.
-- Katalog zapisuje się razem z rozmową i wraca, gdy ją otworzysz.
+- Przy pracy na plikach zostaw **Internet** wyłączony, chyba że naprawdę chcesz szukać w internecie
+  albo polecenie potrzebuje sieci — wyniki wyszukiwania zajmują dużą część kontekstu modelu.
+- Katalog i przełączniki zapisują się razem z rozmową i wracają, gdy ją otworzysz.
+
+## Konsola
+
+Z włączoną konsolą model może uruchamiać polecenia w katalogu roboczym: testy, budowanie,
+`git status` / `git diff`, skrypty projektu. Czyta wynik i pracuje dalej — np. poprawia kod
+i jeszcze raz puszcza testy. Potrzebny jest model z tagiem *narzędzia* (tak jak do katalogu
+roboczego).
+
+**Jak z tego korzystać:**
+
+1. W *Dostęp w tej rozmowie* włącz **Katalog roboczy** (wybierz katalog), a potem **Konsola**.
+   Albo ustaw jedno i drugie naraz przez **Nowy projekt...**.
+2. Pytaj zwyczajnie: „uruchom testy i popraw to, co nie przechodzi”, „zbuduj projekt”, „co się
+   zmieniło od ostatniego commita?”.
+3. Przed każdym poleceniem okienko pyta o Twoją zgodę.
+4. Każde polecenie widać w odpowiedzi jako krok, np. „› uruchomił: npm test (3,1 s)”, „› uruchomił:
+   npm test - kod wyjścia 1 (2,4 s)” albo „› odrzuciłeś polecenie: …”. **▸ pokaż wynik** obok rozwija blok kodu
+   wprost w rozmowie — `$ polecenie` i to, co wypisało, z ikoną kopiowania; **▾ zwiń wynik** go
+   zwija.
+
+**Każde polecenie wymaga Twojej zgody** — okienko **Model chce uruchomić polecenie**:
+
+![Zgoda na polecenie](img/pl/konsola-zgoda.png)
+
+- u góry krótkie uzasadnienie modelu, pod nim dokładne polecenie,
+- niżej gdzie i jak się uruchomi: „w katalogu: ~/projekt · bez dostępu do internetu · limit 2 min”
+  (albo *z dostępem do internetu*),
+- gdy katalog nie jest w repozytorium git, ostrzeżenie: *zmian w plikach nie cofniesz*,
+- **Uruchom polecenie** je uruchamia, **Odrzuć** nie (model dostaje informację, że odmówiłeś),
+- **Zawsze pozwalaj: npm test** uruchamia je i od teraz pozwala bez pytania na polecenia
+  zaczynające się od `npm test`; **Blokuj: npm test** odrzuca je i od teraz odmawia im bez pytania.
+
+Enter nie uruchomi polecenia; trzeba kliknąć przycisk.
+
+**Polecenia bez pytania i zablokowane** — *Ustawienia → Czat → Konsola* mają dwie listy, jedna
+reguła w linii; reguła pasuje do początku polecenia (`npm test` pasuje też do
+`npm test -- --watch`):
+
+- **Bez pytania** — na start tylko polecenia, które czytają: `ls`, `pwd`, `cat`, `head`, `tail`,
+  `wc`, `grep`, `git status`, `git diff`, `git log`, `git show` (**Przywróć domyślne** je przywraca).
+  Działają tylko dla prostych poleceń: przy `;`, `|`, `&`, `>`, `<` albo `$(...)` LamaDeck zawsze
+  pyta — po takich znakach dalej może być wszystko. W odpowiedzi takie polecenie widać jako
+  „› uruchomił bez pytania: …”.
+- **Zawsze zablokowane** — np. `git push`, `sudo`: model dostaje odmowę bez pytania Cię („›
+  zablokowane w Ustawieniach: …”), także gdy polecenie jest schowane w dłuższym łańcuchu. To
+  wygoda, nie zabezpieczenie — zabezpieczeniem jest piaskownica.
+
+Przyciski **Zawsze pozwalaj** / **Blokuj** w okienku zgody dopisują reguły do tych list.
+
+**Piaskownica** — polecenia działają w [bubblewrap](https://github.com/containers/bubblewrap):
+
+- zapisywać mogą tylko w katalogu roboczym; reszta systemu jest tylko do odczytu,
+- reszta katalogu domowego jest ukryta (klucze SSH, hasła z przeglądarki, inne projekty); programy
+  zainstalowane dla Twojego użytkownika (`~/.local/bin`, uv, nvm, cargo, go, bun, deno) są widoczne
+  tylko do odczytu, więc Twoje narzędzia działają,
+- `/run`, `/tmp`, `/media` i `/mnt` są puste — bez dostępu do sesji pulpitu (DBus), ssh-agenta
+  i innych dysków,
+- sieć tylko z włączonym przełącznikiem **Internet** (np. do `npm install` albo `pip install`),
+- jedno polecenie trwa najwyżej 2 minuty — nie nadaje się do serwerów deweloperskich ani
+  obserwatorów zmian (`npm run dev`, `--watch`), które same się nie kończą,
+- **Zatrzymaj** kończy polecenie razem ze wszystkimi jego procesami.
+
+**Warto wiedzieć:**
+
+- Model dostaje do ok. 20 000 znaków wyniku (początek i koniec, bo tam zwykle są błędy); rozmowa
+  zapisuje do 100 000 znaków, a **pokaż wynik** wyświetla ok. 30 000 z nich (też początek i koniec).
+- Polecenia i ich wyniki zapisują się razem z rozmową i trafiają do eksportu do Markdown (długi
+  wynik jest tam skrócony).
+- Konsola potrzebuje pakietu `bubblewrap`. `.deb` go instaluje, `install.sh` go proponuje,
+  a AppImage korzysta z `bwrap` z systemu. Bez niego przełącznik **Konsola** jest wyszarzony —
+  zainstaluj pakiet (Debian/Ubuntu: `sudo apt install bubblewrap`).
+- Konsola działa też w [czacie w przeglądarce](#czat-w-przeglądarce), z tym samym okienkiem zgody.
 
 ## Czat w przeglądarce
 
@@ -240,9 +411,16 @@ Zaczynasz rozmowę przy komputerze, a kończysz na telefonie.
 **Co działa w przeglądarce** — wszystko z ekranu [Czat](#czat): odpowiedź pisana na bieżąco,
 statystyki i kontekst, myślenie wł./wył., wyszukiwanie w internecie ze źródłami, linki w pytaniu,
 załączniki (spinacz, przeciągnięcie pliku, wklejony zrzut ekranu), kopiowanie, „ponów” i „popraw”,
-zmiana nazwy, eksport do Markdown i usuwanie. Do tego [Katalog roboczy](#katalog-roboczy): przycisk
-z folderem, okienko zgody przed każdym zapisem, **Zapisane pliki** pod odpowiedzią i podgląd obok
-rozmowy (Kod, Zmiany, Strona). Na telefonie lista rozmów jest pod przyciskiem ☰:
+zmiana nazwy, eksport do Markdown i usuwanie. Do tego [Katalog roboczy](#katalog-roboczy): okienko
+zgody przed każdym zapisem, **Zapisane pliki** pod odpowiedzią i podgląd obok rozmowy (Kod, Zmiany,
+Strona, Obraz — Kod z edycją i **Zapisz**, Ctrl+S); oraz [Konsola](#konsola): to samo okienko **Model chce uruchomić polecenie** (**Odrzuć** /
+**Uruchom polecenie**) i **pokaż wynik** przy każdym poleceniu.
+
+**Dostęp w tej rozmowie** to ramka w panelu bocznym: przełącznik **Internet**, **Katalog roboczy**
+(lista katalogów) z trybem zapisu pod spodem, **Konsola** i **Serwery MCP** — te same przełączniki
+co w oknie. Pod nią sekcja **Pliki** pokazuje to samo drzewo katalogu roboczego co
+[karta Pliki](#karta-pliki) w oknie; kliknięcie pliku otwiera panel podglądu. Działa też w nowej
+rozmowie, gdy wybierzesz katalog. Na telefonie lista rozmów, ta ramka i pliki są pod przyciskiem ☰:
 
 ![Na telefonie](img/pl/www-telefon.png)
 
@@ -288,8 +466,8 @@ diagram i poda do niego link. Działa w oknie programu i w czacie w przeglądarc
 
 ![Model rysuje diagram w ArchFlow](img/pl/mcp.png)
 
-**W czacie** włącz przycisk z wtyczką obok globusa. Model potrzebuje tagu *narzędzia* (np. qwen3,
-gemma4). Każde użycie narzędzia widać w odpowiedzi, np. „› użył narzędzia: build_diagram (ArchFlow)”.
+**W czacie** włącz **Serwery MCP** w *Dostęp w tej rozmowie* (przełącznik jest wyszarzony, dopóki
+w Ustawieniach nie ma włączonego serwera). Model potrzebuje tagu *narzędzia* (np. qwen3, gemma4). Każde użycie narzędzia widać w odpowiedzi, np. „› użył narzędzia: build_diagram (ArchFlow)”.
 
 Przykładowy wynik takiej rozmowy w ArchFlow:
 
@@ -358,8 +536,8 @@ zalogowaniu).
 
 ![Ustawienia czatu](img/pl/ustawienia-czat.png)
 
-- **Serwery MCP** (w karcie Czat) — narzędzia innych programów dla modelu (patrz
-  [Serwery MCP](#serwery-mcp)).
+- **Serwery MCP** (w karcie Czat) — narzędzia innych programów dla modelu; model używa ich po
+  włączeniu przełącznika **Serwery MCP** w czacie (patrz [Serwery MCP](#serwery-mcp)).
 - **Czat w przeglądarce** — włączenie, port, dostęp z sieci domowej z hasłem, adres i kod QR
   (patrz [Czat w przeglądarce](#czat-w-przeglądarce)).
 - **Zmienne środowiskowe Ollamy** (niżej na tym samym ekranie) — każda z krótkim opisem.
@@ -441,8 +619,15 @@ wyszukiwaniem w internecie, które włączasz sam.
   certyfikat. Wskaż jego plik w polu **Certyfikat (CA)** przy tym serwerze (*Ustawienia → Czat →
   Serwery MCP → Zmień*). Tylko publiczny certyfikat, nigdy klucz prywatny.
 
-- **Model pokazuje kod w czacie zamiast go zapisać** — sprawdź, czy widać pasek katalogu (katalog
-  jest wybrany) i czy model ma tag *narzędzia*. Mniejsze modele czasem ignorują polecenie; wtedy
-  wystarczy napisać „zapisz to”.
+- **Model pokazuje kod w czacie zamiast go zapisać** — sprawdź, czy w *Dostęp w tej rozmowie*
+  włączony jest **Katalog roboczy** (pod nim widać ścieżkę katalogu) i czy model ma tag *narzędzia*.
+  Mniejsze modele czasem ignorują polecenie; wtedy wystarczy napisać „zapisz to”.
+
+- **Przełącznik Konsola jest wyszarzony** — najpierw włącz **Katalog roboczy**; polecenia działają
+  tylko w nim. Jeśli dalej jest szary, dymek mówi dlaczego: zwykle brakuje `bubblewrap`
+  (`sudo apt install bubblewrap`), patrz [Konsola](#konsola).
+
+- **Polecenie zatrzymuje się po 2 minutach** — to limit jednego polecenia. Serwery deweloperskie
+  i obserwatory zmian uruchamiaj sam, poza czatem.
 
 Znalazłeś błąd? [Zgłoś go na GitHubie](https://github.com/cyryllo/LamaDeck/issues).
