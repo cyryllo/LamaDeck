@@ -1995,11 +1995,16 @@ def ollama_warianty_modelu(model):
         tekst = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", blok))
         if "cloud" in tag or re.search(r"\bMLX\b", tekst):
             continue
-        rozmiar = re.search(r"•\s*([\d.]+\s*[KMGT]?B)\s*•", tekst)
+        # WHY: nowe modele (od ok. 12.2026, np. medgemma2) mają tagi z wersjami na różne systemy i rozmiar
+        #      jako przedział "18GB - 19GB" - stary wzór łapał tylko jedną liczbę i takie tagi (26b-a4b, 26b,
+        #      latest) po cichu znikały z listy (zgłoszenie użytkownika). Bierzemy GÓRNĄ wartość - bezpieczniej
+        #      dla kalkulatora pamięci.
+        rozmiar = re.search(r"•\s*([\d.]+\s*[KMGT]?B)(?:\s*-\s*([\d.]+\s*[KMGT]?B))?\s*•", tekst)
         if not rozmiar:
             continue
         kontekst = re.search(r"•\s*(\d+[KM]?)\s+context window", tekst)
-        warianty.append((tag, _rozmiar_na_bajty(rozmiar.group(1)), kontekst.group(1) if kontekst else ""))
+        bajty = max(_rozmiar_na_bajty(r) for r in rozmiar.groups() if r)
+        warianty.append((tag, bajty, kontekst.group(1) if kontekst else ""))
     if not warianty:
         raise ValueError(_("Ten model nie ma wariantów do pobrania na Linuksie (tylko MLX albo cloud)."))
     return warianty
